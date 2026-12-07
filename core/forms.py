@@ -120,8 +120,8 @@ class ContaForm(ERPModelForm):
         labels = {"nome": "Nome / razão social", "documento": "CPF / CNPJ", "tipo_pessoa": "Tipo de pessoa"}
         widgets = {"uf": forms.Select(choices=[("", "—"), *UFS])}
 
-    # Tudo é obrigatório no cadastro do cliente, menos o RG (do cliente e do representante).
-    OBRIGATORIOS = ("nome", "documento", "email", "telefone", "status", "cep", "endereco", "bairro", "cidade", "uf")
+    # Tudo é obrigatório no cadastro do cliente, menos o e-mail e o RG (do cliente e do representante).
+    OBRIGATORIOS = ("nome", "documento", "telefone", "status", "cep", "endereco", "bairro", "cidade", "uf")
     OBRIGATORIOS_PF = ("nacionalidade", "estado_civil", "profissao")
     OBRIGATORIOS_PJ = (
         "representante_nome", "representante_cpf", "representante_nacionalidade", "representante_estado_civil"

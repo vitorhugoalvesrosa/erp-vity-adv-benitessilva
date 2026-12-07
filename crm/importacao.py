@@ -62,7 +62,7 @@ def _rotulo(titulo):
 ROTULOS = {coluna[0]: _rotulo(coluna[1]) for coluna in COLUNAS}
 # Os mesmos campos que o cadastro manual exige (core.forms.ContaForm). Na importação, a falta deles
 # não impede a linha: vira aviso, para a base antiga entrar e ser completada depois.
-OBRIGATORIOS_CADASTRO = ("email", "telefone", "cep", "endereco", "bairro", "cidade", "uf")
+OBRIGATORIOS_CADASTRO = ("telefone", "cep", "endereco", "bairro", "cidade", "uf")
 OBRIGATORIOS_POR_TIPO = {
     Conta.TipoPessoa.PF: ("nacionalidade", "estado_civil", "profissao"),
     Conta.TipoPessoa.PJ: ("representante_nome", "representante_cpf", "representante_nacionalidade", "representante_estado_civil"),

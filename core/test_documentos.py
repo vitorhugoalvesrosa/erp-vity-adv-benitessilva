@@ -225,7 +225,7 @@ class ClienteCamposObrigatoriosTests(TestCase):
     def test_campos_vazios_sao_recusados(self):
         self.assertEqual(
             self.erros({"tipo_pessoa": "pf", "status": "lead"}),
-            {"nome", "documento", "email", "telefone", "nacionalidade", "estado_civil", "profissao",
+            {"nome", "documento", "telefone", "nacionalidade", "estado_civil", "profissao",
              "cep", "endereco", "bairro", "cidade", "uf"},
         )
         self.assertIn("tipo_pessoa", self.erros({**self.COMPLETO_PF, "tipo_pessoa": ""}))

@@ -39,3 +39,19 @@ class DocumentoUnicoTests(TestCase):
         Conta.objects.create(nome="Lead", documento="WAPP:552199999000")
         form = ContaForm(data={**DADOS, "documento": "111.444.777-35"})
         self.assertTrue(form.is_valid(), form.errors)
+
+
+class EmailOpcionalTests(TestCase):
+    def test_cliente_sem_email(self):
+        from core.forms import ContaForm
+
+        dados = {
+            "tipo_pessoa": "pf", "nome": "Sem E-mail", "documento": "52998224725", "email": "",
+            "telefone": "21999990000", "status": "cliente", "nacionalidade": "brasileira", "estado_civil": "solteira",
+            "profissao": "advogada", "cep": "20040020", "endereco": "Praça Pio X, 15", "bairro": "Centro",
+            "cidade": "Rio de Janeiro", "uf": "RJ",
+        }
+        form = ContaForm(data=dados)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertFalse(form.fields["email"].required)
+        self.assertEqual(form.save().email, "")

@@ -18,6 +18,13 @@
         // Guarda o que o próprio sistema preencheu: se o CEP mudar, esses valores podem ser trocados.
         const preenchidos = {};
         let ultimo = campoCep.value.replace(/\D/g, "");
+        // Cadastro já salvo: se o CEP for trocado, o endereço que veio com o CEP antigo também é trocado.
+        if (ultimo) {
+            Object.values(mapa).forEach((id) => {
+                const campo = document.getElementById(id);
+                if (campo && campo.value.trim()) preenchidos[id] = campo.value.trim();
+            });
+        }
         let consultado = "";
         let controlador = null;
 

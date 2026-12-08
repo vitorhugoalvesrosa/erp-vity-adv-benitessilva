@@ -37,6 +37,14 @@
         </form>
     </div>
 
+    <fieldset class="kanban-flags panel" data-kanban-flags>
+        <legend class="sr-only">Status visíveis no quadro</legend>
+        <label class="kanban-flag-todos"><input class="form-checkbox" type="checkbox" data-flag-todos checked> <strong>Todos os status</strong></label>
+        {% for coluna in colunas %}
+            <label style="--kanban-cor: {{ coluna.cor }}"><input class="form-checkbox" type="checkbox" data-flag="{{ coluna.id }}" checked> <span class="kanban-flag-cor"></span>{{ coluna.titulo }} <small class="muted">{{ coluna.cards|length }}</small></label>
+        {% endfor %}
+    </fieldset>
+
     <section class="kanban" data-kanban data-can-change="{{ can_change|yesno:'1,0' }}">
         {% for coluna in colunas %}
             <div class="kanban-column" data-status="{{ coluna.status }}" data-coluna="{{ coluna.id }}" style="--kanban-cor: {{ coluna.cor }}">
@@ -135,6 +143,37 @@
                     }
                 });
             });
+        })();
+    </script>
+    <script>
+        // Marcar e desmarcar os status (colunas) visíveis no quadro; a escolha fica salva neste navegador.
+        (() => {
+            const painel = document.querySelector("[data-kanban-flags]");
+            if (!painel) return;
+            const CHAVE = "kanban-colunas-ocultas";
+            const flags = [...painel.querySelectorAll("[data-flag]")];
+            const todos = painel.querySelector("[data-flag-todos]");
+            let ocultas = [];
+            try { ocultas = JSON.parse(localStorage.getItem(CHAVE) || "[]"); } catch (erro) { ocultas = []; }
+            const aplicar = () => {
+                flags.forEach((flag) => {
+                    const coluna = document.querySelector(`.kanban-column[data-coluna="${flag.dataset.flag}"]`);
+                    if (coluna) coluna.hidden = !flag.checked;
+                });
+                const marcadas = flags.filter((f) => f.checked).length;
+                todos.checked = marcadas === flags.length;
+                todos.indeterminate = marcadas > 0 && marcadas < flags.length;
+                try { localStorage.setItem(CHAVE, JSON.stringify(flags.filter((f) => !f.checked).map((f) => f.dataset.flag))); } catch (erro) { /* sem armazenamento */ }
+            };
+            flags.forEach((flag) => {
+                flag.checked = !ocultas.includes(flag.dataset.flag);
+                flag.addEventListener("change", aplicar);
+            });
+            todos.addEventListener("change", () => {
+                flags.forEach((flag) => { flag.checked = todos.checked; });
+                aplicar();
+            });
+            aplicar();
         })();
     </script>
 {% endblock %}

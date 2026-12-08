@@ -186,6 +186,7 @@ class Movimentacao(models.Model):
         max_length=30,
         default="manual",
     )
+    instancia = models.CharField("Instância", max_length=60, blank=True, default="")
     criada_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -586,6 +587,14 @@ class Atendimento(models.Model):
         on_delete=models.PROTECT,
         related_name="atendimentos_responsavel",
         verbose_name="Responsável",
+    )
+    responsavel_2 = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="atendimentos_responsavel_2",
+        verbose_name="Segundo responsável",
     )
     processo = models.ForeignKey(
         Processo,
@@ -1040,3 +1049,74 @@ class FeriadoCadastrado(models.Model):
         if (self.data.month, self.data.day) == (2, 29) and not calendar.isleap(ano):
             return None
         return self.data.replace(year=ano)
+
+
+class ProcessoInstancia(models.Model):
+    """Cada grau em que o processo tramita, como o DataJud devolve (1º grau, recurso no tribunal etc.)."""
+
+    GRAUS = {
+        "G1": "1º grau",
+        "G2": "2º grau (recurso)",
+        "JE": "Juizado especial",
+        "TR": "Turma recursal (recurso)",
+        "TRU": "Turma regional de uniformização",
+        "TNU": "Turma nacional de uniformização",
+        "SUP": "Tribunal superior",
+    }
+
+    processo = models.ForeignKey(Processo, on_delete=models.CASCADE, related_name="instancias")
+    tribunal = models.CharField("Tribunal", max_length=20)
+    grau = models.CharField("Grau", max_length=10)
+    classe = models.CharField("Classe", max_length=255, blank=True)
+    orgao = models.CharField("Órgão julgador", max_length=255, blank=True)
+    assuntos = models.CharField("Assuntos", max_length=500, blank=True)
+    sistema = models.CharField("Sistema", max_length=60, blank=True)
+    ajuizamento = models.DateField("Ajuizamento / distribuição", null=True, blank=True)
+    ultima_atualizacao = models.DateField("Última atualização no tribunal", null=True, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["processo", "grau"]
+        constraints = [
+            models.UniqueConstraint(fields=["processo", "tribunal", "grau"], name="instancia_unica_por_processo"),
+        ]
+        verbose_name = "Instância do processo"
+        verbose_name_plural = "Instâncias do processo"
+
+    def __str__(self):
+        return f"{self.rotulo} — {self.processo.numero_cnj}"
+
+    @property
+    def rotulo(self):
+        return f"{self.GRAUS.get(self.grau, self.grau)} · {self.tribunal.upper()}"
+
+    @property
+    def recurso(self):
+        return self.grau in ("G2", "TR", "TRU", "TNU", "SUP")
+
+
+class CompromissoPessoal(models.Model):
+    """Agenda pessoal: só quem criou vê e altera (nem administradores têm acesso pelo sistema)."""
+
+    dono = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="compromissos_pessoais")
+    titulo = models.CharField("Título", max_length=255)
+    data = models.DateField("Data")
+    hora_inicio = models.TimeField("Início", null=True, blank=True)
+    hora_fim = models.TimeField("Fim", null=True, blank=True)
+    local = models.CharField("Local", max_length=255, blank=True)
+    observacoes = models.TextField("Observações", blank=True)
+    concluido = models.BooleanField("Concluído", default=False)
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["data", "hora_inicio", "titulo"]
+        verbose_name = "Compromisso pessoal"
+        verbose_name_plural = "Compromissos pessoais"
+        default_permissions = ()  # não entra nos perfis: o acesso é só do dono
+
+    def __str__(self):
+        return self.titulo
+
+    def clean(self):
+        if self.hora_inicio and self.hora_fim and self.hora_fim < self.hora_inicio:
+            raise ValidationError({"hora_fim": "O fim deve ser depois do início."})

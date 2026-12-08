@@ -5957,6 +5957,13 @@ body:has(.wa-composer, .wa-window-closed) .vity-window {
 .agenda-audiencia { --agenda-cor: var(--violet); }
 .agenda-prazo { --agenda-cor: var(--amber); }
 .agenda-tarefa { --agenda-cor: var(--blue); }
+/* Agenda pessoal: cor própria, para não confundir com os compromissos do escritório. */
+.agenda-pessoal { --agenda-cor: #db2777; }
+.agenda-evento.agenda-pessoal,
+.agenda-chip.agenda-pessoal,
+.agenda-pendencia.agenda-pessoal {
+    border-left-style: dashed;
+}
 
 .agenda-colunas {
     display: grid;
@@ -7651,4 +7658,122 @@ a.pub-chip {
     .ai-horizontal .ai-actions .button {
         width: auto;
     }
+}
+
+/* ---------- Instâncias do processo (DataJud) ---------- */
+.instancias {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    padding: 0 20px 20px;
+}
+
+.instancia {
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-2);
+}
+
+.instancia.is-recurso {
+    border-color: color-mix(in srgb, var(--brand) 40%, var(--border));
+}
+
+.instancia header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.instancia .timeline {
+    margin-top: 10px;
+}
+
+/* ---------- Agenda: copiar o número do processo ---------- */
+.agenda-copiar {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin: 0 0 0 4px;
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.6;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.agenda-copiar:hover {
+    border-color: var(--brand);
+    color: var(--brand-text);
+}
+
+.agenda-copiar.is-copiado {
+    border-color: var(--success);
+    color: var(--success);
+}
+
+.agenda-lista .agenda-copiar {
+    margin: 4px 0 0 10px;
+}
+
+.agenda-processo {
+    white-space: nowrap;
+}
+
+/* ---------- Quadro de tarefas: marcar/desmarcar status ---------- */
+.kanban-flags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin: 0 0 12px;
+    padding: 10px 16px;
+    border: 1px solid var(--border);
+}
+
+.kanban-flags label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.kanban-flag-todos {
+    padding-right: 12px;
+    border-right: 1px solid var(--border);
+}
+
+.kanban-flag-cor {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--kanban-cor, var(--muted));
+}
+
+.kanban-column[hidden] {
+    display: none;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
 }

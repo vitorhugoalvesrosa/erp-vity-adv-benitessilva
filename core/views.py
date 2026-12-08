@@ -291,10 +291,14 @@ MODULES = {
             ("cliente", "Cliente", "text"),
             ("canal", "Canal", "choice"),
             ("responsavel", "Responsável", "text"),
+            ("responsavel_2", "Segundo responsável", "text"),
             ("status", "Status", "choice"),
         ],
-        "search": ("assunto", "relato", "cliente__nome", "cliente__documento"),
-        "select_related": ("cliente", "responsavel"),
+        "search": (
+            "assunto", "relato", "cliente__nome", "cliente__documento", "responsavel__first_name",
+            "responsavel__username", "responsavel_2__first_name", "responsavel_2__username",
+        ),
+        "select_related": ("cliente", "responsavel", "responsavel_2"),
     },
     "feriados": {
         "title": "Feriados cadastrados",

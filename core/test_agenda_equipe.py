@@ -34,12 +34,12 @@ class AgendaEquipeTests(TestCase):
         equipe = resposta.context["equipe"]
         situacoes = {i["titulo"]: i["situacao"] for i in equipe["itens"]}
         self.assertEqual(situacoes, {
-            "Atrasada da Ana": "atrasado", "Fazendo da Ana": "fazendo", "Feita da Bia": "feito",
+            "Atrasada da Ana": "atrasado", "Fazendo da Ana": "fazendo", "Feita da Bia": "concluido",
             "Sem data da Bia": "a_fazer", "Prazo da Bia": "a_fazer",
         })
         resumo = {l["pessoa"].username: l for l in equipe["pessoas"]}
         self.assertEqual((resumo["ana"]["atrasado"], resumo["ana"]["fazendo"]), (1, 1))
-        self.assertEqual((resumo["bia"]["feito"], resumo["bia"]["a_fazer"], resumo["bia"]["total"]), (1, 2, 3))
+        self.assertEqual((resumo["bia"]["concluido"], resumo["bia"]["a_fazer"], resumo["bia"]["total"]), (1, 2, 3))
         self.assertContains(resposta, "Atrasado")
         self.assertContains(resposta, "Fazendo")
 
@@ -48,7 +48,7 @@ class AgendaEquipeTests(TestCase):
         url = reverse("agenda")
         itens = self.client.get(url, {"visao": "equipe", "responsavel": self.ana.pk}).context["equipe"]["itens"]
         self.assertEqual({i["responsavel"] for i in itens}, {self.ana})
-        itens = self.client.get(url, {"visao": "equipe", "situacao": "feito"}).context["equipe"]["itens"]
+        itens = self.client.get(url, {"visao": "equipe", "situacao": "concluido"}).context["equipe"]["itens"]
         self.assertEqual([i["titulo"] for i in itens], ["Feita da Bia"])
         resposta = self.client.get(url, {"visao": "equipe", "exportar": "xlsx"})
         self.assertIn("attachment;", resposta["Content-Disposition"])

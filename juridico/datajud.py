@@ -14,7 +14,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Movimentacao, Processo, somente_digitos
+from .models import Movimentacao, Processo, ProcessoInstancia, somente_digitos
 
 URL = "https://api-publica.datajud.cnj.jus.br/api_publica_{alias}/_search"
 # Chave pública divulgada pelo CNJ na wiki do DataJud. Pode ser trocada em Integrações e APIs.
@@ -144,27 +144,57 @@ def _descricao(movimento):
     return texto[:500]
 
 
+def _texto(valor, limite):
+    return str(valor or "").strip()[:limite]
+
+
 def sincronizar_processo(processo: Processo):
-    """Importa as movimentações do DataJud que ainda não estão no processo. Devolve um resumo."""
+    """Importa do DataJud as instâncias do processo (1º grau, recurso no tribunal, turma recursal...) e as
+    movimentações de cada uma que ainda não estão no processo. Devolve um resumo."""
     alias, registros = consultar(processo.numero_cnj)
     if not registros:
-        return {"tribunal": alias.upper(), "encontrado": False, "novas": 0}
-    existentes = set(processo.movimentacoes.values_list("data", "descricao"))
+        return {"tribunal": alias.upper(), "encontrado": False, "novas": 0, "instancias": []}
+    # Movimentações antigas, de antes de separar por instância, valem para qualquer uma.
+    antigas = set(processo.movimentacoes.filter(instancia="").values_list("data", "descricao"))
+    existentes = set(processo.movimentacoes.values_list("data", "descricao", "instancia"))
     novas = []
+    instancias = []
     for registro in registros:
+        grau = _texto(registro.get("grau"), 10).upper() or "G1"
+        instancia = ProcessoInstancia(
+            processo=processo, tribunal=alias, grau=grau,
+            classe=_texto((registro.get("classe") or {}).get("nome"), 255),
+            orgao=_texto((registro.get("orgaoJulgador") or {}).get("nome"), 255),
+            assuntos=_texto(", ".join(
+                str(a.get("nome") or "") for a in registro.get("assuntos") or [] if isinstance(a, dict) and a.get("nome")
+            ), 500),
+            sistema=_texto((registro.get("sistema") or {}).get("nome"), 60),
+            ajuizamento=_data(registro.get("dataAjuizamento") or ""),
+            ultima_atualizacao=_data(registro.get("dataHoraUltimaAtualizacao") or ""),
+        )
+        instancias.append(instancia)
+        rotulo = instancia.rotulo[:60]
         for movimento in registro.get("movimentos") or []:
             if not isinstance(movimento, dict):
                 continue
             data, descricao = _data(movimento.get("dataHora") or ""), _descricao(movimento)
-            if not data or not descricao or (data, descricao) in existentes:
+            if not data or not descricao or (data, descricao) in antigas or (data, descricao, rotulo) in existentes:
                 continue
-            existentes.add((data, descricao))
-            novas.append(Movimentacao(processo=processo, data=data, descricao=descricao, origem=ORIGEM))
+            existentes.add((data, descricao, rotulo))
+            novas.append(Movimentacao(processo=processo, data=data, descricao=descricao, origem=ORIGEM, instancia=rotulo))
     principal = max(registros, key=lambda r: str(r.get("dataHoraUltimaAtualizacao") or ""))
+    primeiro_grau = next((r for r in registros if str(r.get("grau") or "").upper() in ("G1", "JE")), principal)
     with transaction.atomic():
         Movimentacao.objects.bulk_create(novas)
+        for instancia in instancias:
+            ProcessoInstancia.objects.update_or_create(
+                processo=processo, tribunal=instancia.tribunal, grau=instancia.grau,
+                defaults={campo: getattr(instancia, campo) for campo in (
+                    "classe", "orgao", "assuntos", "sistema", "ajuizamento", "ultima_atualizacao"
+                )},
+            )
         campos = ["atualizado_em"]
-        orgao = str((principal.get("orgaoJulgador") or {}).get("nome") or "")[:120]
+        orgao = str((primeiro_grau.get("orgaoJulgador") or {}).get("nome") or "")[:120]
         if orgao and not processo.vara:
             processo.vara = orgao
             campos.append("vara")
@@ -176,6 +206,8 @@ def sincronizar_processo(processo: Processo):
         "classe": str((principal.get("classe") or {}).get("nome") or ""),
         "orgao": orgao,
         "atualizado": _data(principal.get("dataHoraUltimaAtualizacao") or ""),
+        "instancias": [i.rotulo for i in instancias],
+        "recurso": any(i.recurso for i in instancias),
     }
 
 

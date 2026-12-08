@@ -81,6 +81,31 @@
                 </section>
             {% endif %}
 
+            {% if instancias %}
+                <section class="panel">
+                    <div class="panel-header"><div><h2>Instâncias</h2><p>Como o processo tramita no tribunal, pelo DataJud: o recurso aparece como 2º grau ou turma recursal.</p></div></div>
+                    <div class="instancias">
+                        {% for inst in instancias %}
+                            <article class="instancia{% if inst.recurso %} is-recurso{% endif %}">
+                                <header><strong>{{ inst.rotulo }}</strong>{% if inst.recurso %} <span class="badge badge-info">Recurso</span>{% endif %}</header>
+                                <dl class="kv-list">
+                                    {% if inst.classe %}<div><dt>Classe</dt><dd>{{ inst.classe }}</dd></div>{% endif %}
+                                    {% if inst.orgao %}<div><dt>Órgão julgador</dt><dd>{{ inst.orgao }}</dd></div>{% endif %}
+                                    {% if inst.assuntos %}<div><dt>Assuntos</dt><dd>{{ inst.assuntos }}</dd></div>{% endif %}
+                                    {% if inst.ajuizamento %}<div><dt>Distribuição</dt><dd class="num">{{ inst.ajuizamento|date:"d/m/Y" }}</dd></div>{% endif %}
+                                    {% if inst.ultima_atualizacao %}<div><dt>Última atualização</dt><dd class="num">{{ inst.ultima_atualizacao|date:"d/m/Y" }}</dd></div>{% endif %}
+                                </dl>
+                                {% if inst.ultimas %}
+                                    <ol class="timeline">
+                                        {% for mov in inst.ultimas %}<li><time class="num">{{ mov.data|date:"d/m/Y" }}</time><span>{{ mov.descricao }}</span></li>{% endfor %}
+                                    </ol>
+                                {% endif %}
+                            </article>
+                        {% endfor %}
+                    </div>
+                </section>
+            {% endif %}
+
             <section class="panel">
                 <div class="panel-header">
                     <div><h2>Últimas movimentações</h2><p>Consulta nacional no DataJud (CNJ): o tribunal é identificado pelo número do processo.</p></div>
@@ -91,7 +116,7 @@
                 </div>
                 <ol class="timeline">
                     {% for mov in movimentacoes %}
-                        <li><time class="num">{{ mov.data|date:"d/m/Y" }}</time><span>{{ mov.descricao }}</span></li>
+                        <li><time class="num">{{ mov.data|date:"d/m/Y" }}</time><span>{{ mov.descricao }}{% if mov.instancia %} <small class="badge {% if '1º grau' in mov.instancia or 'Juizado' in mov.instancia %}badge-neutral{% else %}badge-info{% endif %}">{{ mov.instancia }}</small>{% endif %}</span></li>
                     {% empty %}
                         <li class="muted">Nenhuma movimentação registrada.</li>
                     {% endfor %}

@@ -1,0 +1,44 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Agenda · Pessoal</p>
+            <h1>{% if compromisso %}{{ compromisso.titulo }}{% else %}Novo compromisso pessoal{% endif %}</h1>
+            <p>Só você vê a sua agenda pessoal. Nenhum colega ou administrador tem acesso a ela pelo sistema.</p>
+        </div>
+        <a class="button button-secondary" href="{{ voltar }}">Voltar</a>
+    </header>
+
+    <section class="panel record-form-panel agenda-pessoal-form">
+        <form method="post" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ voltar }}">
+            {% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+            <div class="form-grid">
+                {% for field in form %}
+                    <div class="form-field{% if field.name == 'titulo' or field.name == 'observacoes' or field.name == 'local' %} is-wide{% endif %}">
+                        {% if field.name == "concluido" %}
+                            <label class="checkbox-label">{{ field }} {{ field.label }}</label>
+                        {% else %}
+                            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            {{ field }}
+                        {% endif %}
+                        {{ field.errors }}
+                    </div>
+                {% endfor %}
+            </div>
+            <div class="form-actions">
+                <a class="button button-secondary" href="{{ voltar }}">Cancelar</a>
+                <button class="button" type="submit">Salvar</button>
+            </div>
+        </form>
+        {% if compromisso %}
+            <form method="post" action="{% url 'agenda-pessoal-excluir' pk=compromisso.pk %}" onsubmit="return confirm('Excluir este compromisso pessoal?')">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ voltar }}">
+                <button class="button button-danger button-sm" type="submit">Excluir</button>
+            </form>
+        {% endif %}
+    </section>
+{% endblock %}

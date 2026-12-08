@@ -224,6 +224,14 @@ def _texto_contagem_padrao(publicacao, dias):
     return descrever_contagem(local, contagem)
 
 
+def _instancias(processo):
+    """Instâncias do DataJud (1º grau, recurso...) com as três últimas movimentações de cada uma."""
+    instancias = list(processo.instancias.all())
+    for instancia in instancias:
+        instancia.ultimas = list(processo.movimentacoes.filter(instancia=instancia.rotulo[:60])[:3])
+    return instancias
+
+
 @login_required
 def processo_ai(request, pk):
     _require(request, "juridico.view_processo")
@@ -269,7 +277,8 @@ def processo_ai(request, pk):
             "financeiro": financeiro,
             "pecas": processo.pecas.all()[:5],
             "atendimentos": processo.atendimentos.all()[:5],
-            "movimentacoes": processo.movimentacoes.all()[:8],
+            "movimentacoes": processo.movimentacoes.all()[:10],
+            "instancias": _instancias(processo),
             "prazos_abertos": processo.prazos.filter(status="aberto").order_by("data_vencimento")[:6],
             "documentos": (
                 processo.documentos_cliente.defer("conteudo").order_by("-enviado_em")[:8]

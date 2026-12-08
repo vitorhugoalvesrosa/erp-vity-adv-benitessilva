@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.http import require_POST
 
-from juridico.models import Audiencia, Prazo, Tarefa
+from juridico.models import Audiencia, CompromissoPessoal, Prazo, Tarefa
 
 from . import relatorios
 from .relatorios import Relatorio, limite_de_linhas, resposta_relatorio
@@ -25,7 +25,7 @@ SITUACOES = (
     ("atrasado", "Atrasado"),
     ("fazendo", "Fazendo"),
     ("a_fazer", "A fazer"),
-    ("feito", "Feito"),
+    ("concluido", "Concluído"),
     ("perdido", "Prazo perdido"),
 )
 PROXIMOS_DIAS = 30
@@ -80,6 +80,7 @@ def _evento_prazo(item, hoje):
     return {
         "tipo": "prazo", "rotulo": "Prazo", "pk": item.pk, "data": item.data_vencimento, "hora": "",
         "titulo": item.titulo, "detalhe": item.processo.numero_cnj if item.processo_id else "",
+                "processo": item.processo.numero_cnj if item.processo_id else "",
         "responsavel": item.responsavel, "status": item.get_status_display(),
         "atrasado": aberto and item.data_vencimento < hoje, "concluido": not aberto, "pode_concluir": aberto,
         "url": reverse("record-edit", kwargs={"module": "prazos", "pk": item.pk}), "ordem": time.min,
@@ -91,6 +92,7 @@ def _evento_tarefa(item, hoje):
     return {
         "tipo": "tarefa", "rotulo": "Tarefa", "pk": item.pk, "data": item.vencimento, "hora": "",
         "titulo": item.titulo, "detalhe": item.processo.numero_cnj if item.processo_id else "",
+                "processo": item.processo.numero_cnj if item.processo_id else "",
         "responsavel": item.responsavel, "status": item.get_status_display(),
         "atrasado": aberta and item.vencimento is not None and item.vencimento < hoje, "concluido": not aberta,
         "pode_concluir": aberta, "prioridade": item.get_prioridade_display(), "urgente": item.prioridade in ("alta", "urgente"),
@@ -105,10 +107,23 @@ def _evento_audiencia(item):
         "tipo": "audiencia", "rotulo": "Atendimento" if item.tipo == "atendimento" else "Audiência", "pk": item.pk,
         "data": local.date(), "hora": local.strftime("%H:%M"), "titulo": item.titulo,
         "detalhe": item.processo.numero_cnj if item.processo_id else (item.cliente.nome if item.cliente_id else ""),
+        "processo": item.processo.numero_cnj if item.processo_id else "",
         "responsavel": item.responsavel, "status": item.get_status_display(), "atrasado": False,
         "concluido": item.status != Audiencia.Status.AGENDADA, "pode_concluir": False,
         "modalidade": item.get_modalidade_display(), "link_video": item.link_video,
         "url": reverse("record-edit", kwargs={"module": "audiencias", "pk": item.pk}), "ordem": local.time(),
+    }
+
+
+def _evento_pessoal(item, hoje):
+    """Compromisso da agenda pessoal: só aparece para quem criou."""
+    return {
+        "tipo": "pessoal", "rotulo": "Pessoal", "pk": item.pk, "data": item.data,
+        "hora": item.hora_inicio.strftime("%H:%M") if item.hora_inicio else "", "titulo": item.titulo,
+        "detalhe": item.local, "processo": "", "responsavel": item.dono,
+        "status": "Concluído" if item.concluido else "Agendado",
+        "atrasado": not item.concluido and item.data < hoje, "concluido": item.concluido, "pode_concluir": not item.concluido,
+        "url": reverse("agenda-pessoal-editar", args=[item.pk]), "ordem": item.hora_inicio or time.min,
     }
 
 
@@ -144,6 +159,12 @@ def _pendencias(user, pode, tipos, somente_meus, busca, hoje):
             qs = qs.filter(responsavel=user)
         eventos += [_evento_audiencia(a) for a in qs]
 
+    if "pessoais" in tipos:
+        qs = CompromissoPessoal.objects.filter(dono=user, concluido=False, data__lte=ate)
+        if busca:
+            qs = qs.filter(Q(titulo__icontains=busca) | Q(local__icontains=busca))
+        eventos += [_evento_pessoal(c, hoje) for c in qs]
+
     grupos = [
         ("atraso", "Em atraso", [e for e in eventos if e["data"] and e["data"] < hoje]),
         ("hoje", "Hoje", [e for e in eventos if e["data"] == hoje]),
@@ -168,7 +189,7 @@ def _em_atraso(user, pode, somente_meus, hoje):
     return total
 
 
-TIPOS_ROTULO = (("audiencias", "Audiências"), ("prazos", "Prazos"), ("tarefas", "Tarefas"))
+TIPOS_ROTULO = (("audiencias", "Audiências"), ("prazos", "Prazos"), ("tarefas", "Tarefas"), ("pessoais", "Pessoal"))
 
 
 def e_gestor(user):
@@ -178,7 +199,7 @@ def e_gestor(user):
 
 def _situacao_tarefa(tarefa, hoje):
     if tarefa.status == Tarefa.Status.CONCLUIDA:
-        return "feito"
+        return "concluido"
     if tarefa.vencimento and tarefa.vencimento < hoje:
         return "atrasado"
     return "fazendo" if tarefa.status == Tarefa.Status.EM_ANDAMENTO else "a_fazer"
@@ -186,7 +207,7 @@ def _situacao_tarefa(tarefa, hoje):
 
 def _situacao_prazo(prazo, hoje):
     if prazo.status == Prazo.Status.CONCLUIDO:
-        return "feito"
+        return "concluido"
     if prazo.status == Prazo.Status.PERDIDO:
         return "perdido"
     return "atrasado" if prazo.data_vencimento < hoje else "a_fazer"
@@ -203,13 +224,15 @@ def _equipe(pode, tipos, referencia, responsavel_id, situacao, hoje):
             Q(vencimento__range=(inicio, fim))
             | Q(status__in=abertas, vencimento__lt=inicio)
             | Q(status__in=abertas, vencimento__isnull=True)
+            # Concluídas no mês entram em Concluído, mesmo sem data ou com vencimento em outro mês.
+            | Q(status=Tarefa.Status.CONCLUIDA, concluida_em__date__range=(inicio, fim))
         )
         if responsavel_id:
             qs = qs.filter(responsavel_id=responsavel_id)
         for t in qs:
             itens.append({
                 "tipo": "tarefa", "rotulo": "Tarefa", "pk": t.pk, "titulo": t.titulo, "data": t.vencimento,
-                "detalhe": t.processo.numero_cnj if t.processo_id else "", "responsavel": t.responsavel,
+                "detalhe": t.processo.numero_cnj if t.processo_id else "", "processo": t.processo.numero_cnj if t.processo_id else "", "responsavel": t.responsavel,
                 "situacao": _situacao_tarefa(t, hoje), "prioridade": t.get_prioridade_display(),
                 "concluido_em": t.concluida_em,
                 "url": reverse("record-edit", kwargs={"module": "tarefas", "pk": t.pk}),
@@ -223,7 +246,7 @@ def _equipe(pode, tipos, referencia, responsavel_id, situacao, hoje):
         for p in qs:
             itens.append({
                 "tipo": "prazo", "rotulo": "Prazo", "pk": p.pk, "titulo": p.titulo, "data": p.data_vencimento,
-                "detalhe": p.processo.numero_cnj if p.processo_id else "", "responsavel": p.responsavel,
+                "detalhe": p.processo.numero_cnj if p.processo_id else "", "processo": p.processo.numero_cnj if p.processo_id else "", "responsavel": p.responsavel,
                 "situacao": _situacao_prazo(p, hoje), "prioridade": "", "concluido_em": None,
                 "url": reverse("record-edit", kwargs={"module": "prazos", "pk": p.pk}),
             })
@@ -256,9 +279,8 @@ def agenda(request):
         "audiencias": user.has_perm("juridico.view_audiencia"),
         "prazos": user.has_perm("juridico.view_prazo"),
         "tarefas": user.has_perm("juridico.view_tarefa"),
+        "pessoais": True,  # a agenda pessoal é de cada um
     }
-    if not any(pode.values()):
-        raise PermissionDenied
     gestor = e_gestor(user)
     visoes = VISOES + ((VISAO_EQUIPE,) if gestor and (pode["tarefas"] or pode["prazos"]) else ())
     visao = request.GET.get("visao") if request.GET.get("visao") in dict(visoes) else "semana"
@@ -292,7 +314,8 @@ def agenda(request):
             local = timezone.localtime(item.data_hora)
             add(local.date(), {
                 "tipo": "audiencia", "rotulo": "Audiência", "hora": local.strftime("%H:%M"), "titulo": item.titulo,
-                "detalhe": item.processo.numero_cnj if item.processo_id else "", "status": item.get_status_display(),
+                "detalhe": item.processo.numero_cnj if item.processo_id else "",
+                "processo": item.processo.numero_cnj if item.processo_id else "", "status": item.get_status_display(),
                 "url": reverse("record-edit", kwargs={"module": "audiencias", "pk": item.pk}), "ordem": local.time(),
             })
     if pode["prazos"] and "prazos" in tipos:
@@ -302,7 +325,8 @@ def agenda(request):
         for item in qs:
             add(item.data_vencimento, {
                 "tipo": "prazo", "rotulo": "Prazo", "hora": "", "titulo": item.titulo,
-                "detalhe": item.processo.numero_cnj if item.processo_id else "", "status": item.get_status_display(),
+                "detalhe": item.processo.numero_cnj if item.processo_id else "",
+                "processo": item.processo.numero_cnj if item.processo_id else "", "status": item.get_status_display(),
                 "atrasado": item.status == Prazo.Status.ABERTO and item.data_vencimento < hoje,
                 "concluido": item.status != Prazo.Status.ABERTO,
                 "url": reverse("record-edit", kwargs={"module": "prazos", "pk": item.pk}), "ordem": time.min,
@@ -317,10 +341,15 @@ def agenda(request):
             aberta = item.status in (Tarefa.Status.PENDENTE, Tarefa.Status.EM_ANDAMENTO)
             add(item.vencimento, {
                 "tipo": "tarefa", "rotulo": "Tarefa", "hora": "", "titulo": item.titulo,
-                "detalhe": item.processo.numero_cnj if item.processo_id else "", "status": item.get_status_display(),
+                "detalhe": item.processo.numero_cnj if item.processo_id else "",
+                "processo": item.processo.numero_cnj if item.processo_id else "", "status": item.get_status_display(),
                 "atrasado": aberta and item.vencimento < hoje, "concluido": not aberta,
                 "url": reverse("record-edit", kwargs={"module": "tarefas", "pk": item.pk}), "ordem": time.min,
             })
+
+    if "pessoais" in tipos:
+        for item in CompromissoPessoal.objects.filter(dono=user, data__range=(inicio, fim)):
+            add(item.data, _evento_pessoal(item, hoje))
 
     dias = []
     atual = inicio
@@ -378,7 +407,7 @@ def agenda(request):
                     ("tarefas", "tarefas", "Tarefa", "juridico.add_tarefa"),
                 )
                 if user.has_perm(perm)
-            ],
+            ] + [("Compromisso pessoal", reverse("agenda-pessoal-novo"))],
         },
     )
 
@@ -432,7 +461,7 @@ def _agenda_equipe(request, pode, visoes, referencia, hoje):
             "proximo": proximo,
             "hoje": hoje,
             "tipos": tipos_equipe,
-            "pode": {**pode, "audiencias": False},
+            "pode": {**pode, "audiencias": False, "pessoais": False},
             "equipe": dados,
             "situacoes": SITUACOES,
             "situacao": situacao,
@@ -474,6 +503,11 @@ def concluir(request, tipo, pk):
         proxima = getattr(tarefa, "proxima_ocorrencia", None)
         if proxima:
             messages.info(request, f"Tarefa recorrente: a próxima foi agendada para {proxima.vencimento:%d/%m/%Y}.")
+    elif tipo == "pessoal":
+        compromisso = get_object_or_404(CompromissoPessoal, pk=pk, dono=request.user)
+        compromisso.concluido = True
+        compromisso.save(update_fields=["concluido"])
+        messages.success(request, f"Compromisso “{compromisso.titulo}” concluído.")
     else:
         raise PermissionDenied
     return redirect(destino)
@@ -497,9 +531,8 @@ def agenda_relatorio(request, formato):
         "audiencias": user.has_perm("juridico.view_audiencia"),
         "prazos": user.has_perm("juridico.view_prazo"),
         "tarefas": user.has_perm("juridico.view_tarefa"),
+        "pessoais": True,
     }
-    if not any(pode.values()):
-        raise PermissionDenied
     visao = request.GET.get("visao") if request.GET.get("visao") in dict(VISOES) else "semana"
     busca = (request.GET.get("q") or "").strip()[:100]
     hoje = timezone.localdate()
@@ -509,7 +542,7 @@ def agenda_relatorio(request, formato):
         referencia = hoje
     somente_meus = request.GET.get("meus") == "1"
     tipos = [t for t in request.GET.getlist("tipo") if t in pode] or [t for t, ok in pode.items() if ok]
-    nomes = {"audiencias": "Audiências", "prazos": "Prazos", "tarefas": "Tarefas"}
+    nomes = {"audiencias": "Audiências", "prazos": "Prazos", "tarefas": "Tarefas", "pessoais": "Agenda pessoal"}
     filtros = ["Tipos: " + ", ".join(nomes[t] for t in tipos)]
 
     if visao == "lista":
@@ -538,6 +571,8 @@ def agenda_relatorio(request, formato):
                 vencimento__range=(inicio, fim)
             ).exclude(status=Tarefa.Status.CANCELADA)
             lista += [_evento_tarefa(t, hoje) for t in (qs.filter(responsavel=user) if somente_meus else qs)]
+        if "pessoais" in tipos:
+            lista += [_evento_pessoal(c, hoje) for c in CompromissoPessoal.objects.filter(dono=user, data__range=(inicio, fim))]
         if busca:
             termo = busca.lower()
             lista = [e for e in lista if termo in e["titulo"].lower() or termo in (e["detalhe"] or "").lower()]
@@ -564,3 +599,73 @@ def agenda_relatorio(request, formato):
         usuario=user, total_registros=len(linhas),
     )
     return resposta_relatorio(relatorio, formato)
+
+
+# --- Agenda pessoal: só o dono vê, cria, altera e exclui -----------------------------------------------
+
+
+def _form_pessoal():
+    from django import forms
+
+    class CompromissoPessoalForm(forms.ModelForm):
+        class Meta:
+            model = CompromissoPessoal
+            fields = ("titulo", "data", "hora_inicio", "hora_fim", "local", "observacoes", "concluido")
+            widgets = {
+                "data": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+                "hora_inicio": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+                "hora_fim": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+                "observacoes": forms.Textarea(attrs={"rows": 4}),
+            }
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            for campo in self.fields.values():
+                css = "form-checkbox" if isinstance(campo.widget, forms.CheckboxInput) else "form-control"
+                campo.widget.attrs.setdefault("class", css)
+
+    return CompromissoPessoalForm
+
+
+def _destino(request):
+    destino = request.POST.get("next") or request.GET.get("next") or ""
+    if destino and url_has_allowed_host_and_scheme(destino, {request.get_host()}, request.is_secure()):
+        return destino
+    return reverse("agenda") + "?tipo=pessoais"
+
+
+@login_required
+def pessoal_editar(request, pk=None):
+    compromisso = get_object_or_404(CompromissoPessoal, pk=pk, dono=request.user) if pk else None
+    Form = _form_pessoal()
+    if request.method == "POST":
+        form = Form(request.POST, instance=compromisso)
+        if form.is_valid():
+            item = form.save(commit=False)
+            item.dono = request.user
+            item.save()
+            messages.success(request, f"Compromisso pessoal “{item.titulo}” salvo. Só você vê esta agenda.")
+            return redirect(_destino(request))
+    else:
+        inicial = {}
+        try:
+            inicial["data"] = date.fromisoformat(request.GET.get("data", ""))
+        except ValueError:
+            inicial["data"] = timezone.localdate()
+        form = Form(instance=compromisso, initial=None if compromisso else inicial)
+    return render(request, "core/agenda_pessoal_form.html", {
+        "page_title": "Compromisso pessoal",
+        "active_module": "agenda",
+        "form": form,
+        "compromisso": compromisso,
+        "voltar": _destino(request),
+    })
+
+
+@login_required
+@require_POST
+def pessoal_excluir(request, pk):
+    compromisso = get_object_or_404(CompromissoPessoal, pk=pk, dono=request.user)
+    compromisso.delete()
+    messages.success(request, "Compromisso pessoal excluído.")
+    return redirect(_destino(request))

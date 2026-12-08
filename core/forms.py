@@ -578,7 +578,13 @@ class AudienciaForm(ERPModelForm):
 class AtendimentoForm(ERPModelForm):
     class Meta:
         model = Atendimento
-        fields = ("cliente", "assunto", "data", "canal", "responsavel", "processo", "status", "relato")
+        fields = ("cliente", "assunto", "data", "canal", "responsavel", "responsavel_2", "processo", "status", "relato")
+
+    def clean(self):
+        dados = super().clean()
+        if dados.get("responsavel_2") and dados.get("responsavel_2") == dados.get("responsavel"):
+            self.add_error("responsavel_2", "Escolha outra pessoa ou deixe em branco.")
+        return dados
 
 
 class FeriadoCadastradoForm(ERPModelForm):

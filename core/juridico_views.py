@@ -270,10 +270,14 @@ def processo_datajud(request, pk):
         if not resumo["encontrado"]:
             messages.info(request, f"O processo não foi encontrado no DataJud ({resumo['tribunal']}). Processos em segredo de justiça não aparecem.")
         else:
+            instancias = resumo.get("instancias") or []
             messages.success(
                 request,
                 f"DataJud ({resumo['tribunal']}): {resumo['novas']} movimentação(ões) nova(s)"
-                + (f" · {resumo['classe']}" if resumo.get("classe") else "") + ".",
+                + (f" · {resumo['classe']}" if resumo.get("classe") else "")
+                + (f" · instâncias: {', '.join(instancias)}" if instancias else "")
+                + ("" if resumo.get("recurso") else " · nenhum recurso no tribunal até agora")
+                + ".",
             )
     return redirect("processo-ai", pk=processo.pk)
 

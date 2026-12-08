@@ -5,7 +5,7 @@
         <div>
             <p class="eyebrow">Jurídico · Agenda</p>
             <h1>{{ titulo_periodo }}</h1>
-            <p>{% if visao == "equipe" %}Tarefas e prazos de toda a equipe: o que foi feito, o que está sendo feito e o que está atrasado.{% elif visao == "lista" %}{{ total_lista }} pendência{{ total_lista|pluralize }}: o que está em atraso, hoje e nos próximos dias.{% else %}{{ total }} compromisso{{ total|pluralize }} no período: audiências, prazos e tarefas.{% endif %}</p>
+            <p>{% if visao == "equipe" %}Tarefas e prazos de toda a equipe: o que foi feito, o que está sendo feito e o que está atrasado.{% elif visao == "lista" %}{{ total_lista }} pendência{{ total_lista|pluralize }}: o que está em atraso, hoje e nos próximos dias.{% else %}{{ total }} compromisso{{ total|pluralize }} no período: audiências, prazos, tarefas e a sua agenda pessoal (em rosa, só você vê).{% endif %}</p>
         </div>
         <div class="page-heading-actions">
             {% url 'agenda-relatorio' formato='xlsx' as rel_xlsx %}{% url 'agenda-relatorio' formato='pdf' as rel_pdf %}
@@ -50,6 +50,7 @@
             {% if pode.audiencias %}<label><input class="form-checkbox" type="checkbox" name="tipo" value="audiencias"{% if "audiencias" in tipos %} checked{% endif %} onchange="this.form.submit()"> <span class="agenda-dot agenda-audiencia"></span>Audiências</label>{% endif %}
             {% if pode.prazos %}<label><input class="form-checkbox" type="checkbox" name="tipo" value="prazos"{% if "prazos" in tipos %} checked{% endif %} onchange="this.form.submit()"> <span class="agenda-dot agenda-prazo"></span>Prazos</label>{% endif %}
             {% if pode.tarefas %}<label><input class="form-checkbox" type="checkbox" name="tipo" value="tarefas"{% if "tarefas" in tipos %} checked{% endif %} onchange="this.form.submit()"> <span class="agenda-dot agenda-tarefa"></span>Tarefas</label>{% endif %}
+            {% if pode.pessoais %}<label title="Só você vê a sua agenda pessoal"><input class="form-checkbox" type="checkbox" name="tipo" value="pessoais"{% if "pessoais" in tipos %} checked{% endif %} onchange="this.form.submit()"> <span class="agenda-dot agenda-pessoal"></span>Pessoal</label>{% endif %}
             {% if visao == "equipe" %}
                 <select class="form-control agenda-select" name="responsavel" aria-label="Responsável" onchange="this.form.submit()">
                     <option value="">Toda a equipe</option>
@@ -84,7 +85,7 @@
                                 <td class="num">{% if linha.atrasado %}<span class="badge badge-danger">{{ linha.atrasado }}</span>{% else %}0{% endif %}</td>
                                 <td class="num">{% if linha.fazendo %}<span class="badge badge-info">{{ linha.fazendo }}</span>{% else %}0{% endif %}</td>
                                 <td class="num">{% if linha.a_fazer %}<span class="badge badge-neutral">{{ linha.a_fazer }}</span>{% else %}0{% endif %}</td>
-                                <td class="num">{% if linha.feito %}<span class="badge badge-success">{{ linha.feito }}</span>{% else %}0{% endif %}</td>
+                                <td class="num">{% if linha.concluido %}<span class="badge badge-success">{{ linha.concluido }}</span>{% else %}0{% endif %}</td>
                                 <td class="num">{% if linha.perdido %}<span class="badge badge-danger">{{ linha.perdido }}</span>{% else %}0{% endif %}</td>
                                 <td class="num"><strong>{{ linha.total }}</strong></td>
                             </tr>
@@ -99,7 +100,7 @@
                                 <th class="num">{{ equipe.totais.atrasado }}</th>
                                 <th class="num">{{ equipe.totais.fazendo }}</th>
                                 <th class="num">{{ equipe.totais.a_fazer }}</th>
-                                <th class="num">{{ equipe.totais.feito }}</th>
+                                <th class="num">{{ equipe.totais.concluido }}</th>
                                 <th class="num">{{ equipe.totais.perdido }}</th>
                                 <th class="num">{{ equipe.totais.total }}</th>
                             </tr>
@@ -107,7 +108,7 @@
                     {% endif %}
                 </table>
             </div>
-            <p class="helptext">Vencimento no mês, mais o que ficou atrasado de antes e as tarefas sem data ainda em aberto. <b>Fazendo</b> = tarefa em andamento; <b>Atrasado</b> = venceu e não foi concluída.</p>
+            <p class="helptext">Vencimento no mês, mais o que ficou atrasado de antes, as tarefas sem data ainda em aberto e as concluídas no mês. <b>Concluído</b> = tarefa ou prazo finalizado; <b>Fazendo</b> = tarefa em andamento; <b>Atrasado</b> = venceu e não foi concluída.</p>
         </section>
 
         <section class="panel">
@@ -119,14 +120,14 @@
                     <tbody>
                         {% for item in equipe.itens %}
                             <tr class="agenda-situacao-{{ item.situacao }}">
-                                <td><span class="badge {% if item.situacao == 'atrasado' or item.situacao == 'perdido' %}badge-danger{% elif item.situacao == 'fazendo' %}badge-info{% elif item.situacao == 'feito' %}badge-success{% else %}badge-neutral{% endif %}">{{ item.situacao_rotulo }}</span></td>
+                                <td><span class="badge {% if item.situacao == 'atrasado' or item.situacao == 'perdido' %}badge-danger{% elif item.situacao == 'fazendo' %}badge-info{% elif item.situacao == 'concluido' %}badge-success{% else %}badge-neutral{% endif %}">{{ item.situacao_rotulo }}</span></td>
                                 <td>{{ item.responsavel.get_full_name|default:item.responsavel.username }}</td>
                                 <td><span class="agenda-dot agenda-{{ item.tipo }}"></span>{{ item.rotulo }}{% if item.prioridade %} <small class="muted">· {{ item.prioridade }}</small>{% endif %}</td>
                                 <td><a class="text-link" href="{{ item.url }}">{{ item.titulo }}</a></td>
                                 <td class="num">{{ item.data|date:"d/m/Y"|default:"sem data" }}</td>
-                                <td class="num">{{ item.detalhe|default:"—" }}</td>
+                                <td class="num">{% if item.processo %}<span class="agenda-processo">{{ item.processo }} <button class="agenda-copiar" type="button" data-copiar="{{ item.processo }}" title="Copiar o número do processo" aria-label="Copiar o número do processo {{ item.processo }}"><svg class="icon icon-xs" aria-hidden="true"><use href="#icon-copy"></use></svg><span>Copiar</span></button></span>{% else %}—{% endif %}</td>
                                 <td>
-                                    {% if item.situacao != "feito" and item.situacao != "perdido" %}
+                                    {% if item.situacao != "concluido" and item.situacao != "perdido" %}
                                         {% if item.tipo == "prazo" and pode_concluir.prazo or item.tipo == "tarefa" and pode_concluir.tarefa %}
                                             <form method="post" action="{% url 'agenda-concluir' tipo=item.tipo pk=item.pk %}">
                                                 {% csrf_token %}
@@ -157,11 +158,11 @@
                             <span class="agenda-pendencia-corpo">
                                 <span class="agenda-pendencia-tipo"><span class="agenda-dot agenda-{{ evento.tipo }}"></span>{{ evento.rotulo }}{% if evento.urgente %} · <b>{{ evento.prioridade }}</b>{% endif %}{% if evento.recorrencia %} · {{ evento.recorrencia }}{% endif %}{% if evento.modalidade %} · {{ evento.modalidade }}{% endif %}</span>
                                 <a class="agenda-pendencia-titulo" href="{{ evento.url }}">{{ evento.titulo }}</a>
-                                <small class="muted">{% if evento.detalhe %}<span class="num">{{ evento.detalhe }}</span> · {% endif %}{{ evento.responsavel.get_full_name|default:evento.responsavel.username }}</small>
+                                <small class="muted">{% if evento.detalhe %}<span class="num">{{ evento.detalhe }}</span>{% if evento.processo %} <button class="agenda-copiar" type="button" data-copiar="{{ evento.processo }}" title="Copiar o número do processo" aria-label="Copiar o número do processo {{ evento.processo }}"><svg class="icon icon-xs" aria-hidden="true"><use href="#icon-copy"></use></svg><span>Copiar</span></button>{% endif %} · {% endif %}{{ evento.responsavel.get_full_name|default:evento.responsavel.username }}</small>
                             </span>
                             <span class="agenda-pendencia-acoes">
                                 {% if evento.link_video %}<a class="button button-secondary button-sm" href="{{ evento.link_video }}" target="_blank" rel="noopener">Entrar na sala</a>{% endif %}
-                                {% if evento.pode_concluir and evento.tipo == "prazo" and pode_concluir.prazo or evento.pode_concluir and evento.tipo == "tarefa" and pode_concluir.tarefa %}
+                                {% if evento.pode_concluir and evento.tipo == "prazo" and pode_concluir.prazo or evento.pode_concluir and evento.tipo == "tarefa" and pode_concluir.tarefa or evento.pode_concluir and evento.tipo == "pessoal" %}
                                     <form method="post" action="{% url 'agenda-concluir' tipo=evento.tipo pk=evento.pk %}">
                                         {% csrf_token %}
                                         <input type="hidden" name="next" value="{{ voltar }}">
@@ -215,6 +216,7 @@
                                     {% if evento.detalhe %}<small class="num">{{ evento.detalhe }}</small>{% endif %}
                                     <small>{% if evento.atrasado %}Atrasado · {% endif %}{{ evento.status }}</small>
                                 </a>
+                                {% if evento.processo %}<button class="agenda-copiar" type="button" data-copiar="{{ evento.processo }}" title="Copiar o número do processo" aria-label="Copiar o número do processo {{ evento.processo }}"><svg class="icon icon-xs" aria-hidden="true"><use href="#icon-copy"></use></svg><span>Copiar</span></button>{% endif %}
                             </li>
                         {% empty %}
                             <li class="muted agenda-vazio">Livre</li>
@@ -224,4 +226,27 @@
             {% endfor %}
         </section>
     {% endif %}
+    <script>
+        // Copiar o número do processo para colar no sistema do tribunal.
+        document.addEventListener("click", async (evento) => {
+            const botao = evento.target.closest("[data-copiar]");
+            if (!botao) return;
+            evento.preventDefault();
+            const texto = botao.dataset.copiar;
+            try {
+                await navigator.clipboard.writeText(texto);
+            } catch (erro) {
+                const campo = document.createElement("textarea");
+                campo.value = texto;
+                document.body.appendChild(campo);
+                campo.select();
+                document.execCommand("copy");
+                campo.remove();
+            }
+            const rotulo = botao.querySelector("span");
+            botao.classList.add("is-copiado");
+            if (rotulo) rotulo.textContent = "Copiado";
+            setTimeout(() => { botao.classList.remove("is-copiado"); if (rotulo) rotulo.textContent = "Copiar"; }, 1600);
+        });
+    </script>
 {% endblock %}

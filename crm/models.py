@@ -237,6 +237,12 @@ class ConversaWhatsApp(models.Model):
         default=True,
         help_text="Desligado quando um atendente assume a conversa.",
     )
+    bot_menu_enviado = models.BooleanField(
+        "Menu do bot enviado",
+        default=False,
+        help_text="O bot já mandou as boas-vindas nesta sessão e espera o cliente escolher uma opção.",
+    )
+    bot_opcao = models.CharField("Opção escolhida no menu", max_length=10, blank=True)
     atendente = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -435,7 +441,25 @@ class WhatsAppConfiguration(models.Model):
         "Palavras que chamam um atendente",
         max_length=255,
         default="atendente, humano, pessoa, falar com advogado",
-        help_text="Separadas por vírgula. Quando o cliente escreve uma delas, o bot para e chama a equipe.",
+        help_text=(
+            "Separadas por vírgula. Quando o cliente escreve uma delas, o bot para e chama a equipe. "
+            "Não vale quando o menu numerado está configurado."
+        ),
+    )
+    menu_transfer_options = models.CharField(
+        "Opções do menu que chamam um atendente",
+        max_length=50,
+        blank=True,
+        help_text=(
+            "Números do menu das boas-vindas, separados por vírgula (ex.: 4, 5). Preenchido, o bot só "
+            "transfere para a equipe quando o cliente escolhe uma dessas opções; qualquer outra "
+            "mensagem antes de escolher reenvia o menu."
+        ),
+    )
+    bot_inactivity_minutes = models.PositiveIntegerField(
+        "Reiniciar o atendimento após (minutos sem mensagem do cliente)",
+        default=10,
+        help_text="Passado esse tempo sem o cliente escrever, a próxima mensagem dele recebe as boas-vindas de novo. 0 desliga.",
     )
     display_phone_number = models.CharField(max_length=30, blank=True, editable=False)
     verified_name = models.CharField(max_length=255, blank=True, editable=False)
@@ -479,6 +503,9 @@ class WhatsAppConfiguration(models.Model):
     @property
     def has_app_secret(self):
         return bool(self.app_secret_encrypted)
+
+    def menu_options_transfer(self):
+        return {o.strip().rstrip(".)") for o in self.menu_transfer_options.split(",") if o.strip()}
 
     def handoff_terms(self):
         return [t.strip().lower() for t in self.handoff_keywords.split(",") if t.strip()]

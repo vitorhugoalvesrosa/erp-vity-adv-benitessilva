@@ -57,6 +57,8 @@ class WhatsAppConfigurationForm(forms.ModelForm):
             "welcome_message",
             "handoff_message",
             "handoff_keywords",
+            "menu_transfer_options",
+            "bot_inactivity_minutes",
         )
         widgets = {
             "provedor": forms.RadioSelect(attrs={"class": "choice-pill-input"}),
@@ -76,6 +78,8 @@ class WhatsAppConfigurationForm(forms.ModelForm):
             "welcome_message": forms.Textarea(attrs=TEXTAREA),
             "handoff_message": forms.Textarea(attrs=TEXTAREA),
             "handoff_keywords": forms.TextInput(attrs={"class": "form-control"}),
+            "menu_transfer_options": forms.TextInput(attrs={"class": "form-control", "placeholder": "4, 5"}),
+            "bot_inactivity_minutes": forms.NumberInput(attrs={"class": "form-control", "min": 0}),
         }
 
     def __init__(self, *args, **kwargs):

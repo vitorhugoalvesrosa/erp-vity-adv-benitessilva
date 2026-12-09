@@ -193,7 +193,7 @@
                 <h2 class="form-section-title">Bot de atendimento</h2>
                 <div class="form-grid">
                     {% for field in form %}
-                        {% if field.name == "bot_instructions" or field.name == "welcome_message" or field.name == "handoff_message" or field.name == "handoff_keywords" %}
+                        {% if field.name == "bot_instructions" or field.name == "welcome_message" or field.name == "handoff_message" or field.name == "handoff_keywords" or field.name == "menu_transfer_options" or field.name == "bot_inactivity_minutes" %}
                             <div class="form-field is-wide">
                                 <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                                 {{ field }}

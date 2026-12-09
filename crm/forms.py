@@ -82,9 +82,16 @@ class WhatsAppConfigurationForm(forms.ModelForm):
             "bot_inactivity_minutes": forms.NumberInput(attrs={"class": "form-control", "min": 0}),
         }
 
+    def clean_bot_inactivity_minutes(self):
+        valor = self.cleaned_data.get("bot_inactivity_minutes")
+        if valor is None:
+            return self.instance.bot_inactivity_minutes if self.instance.pk else 10
+        return valor
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["provedor"].required = False
+        self.fields["bot_inactivity_minutes"].required = False
         if not self.instance.pk:
             self.initial.setdefault("provedor", WhatsAppConfiguration.Provedor.QRCODE)
         if self.instance.pk and self.instance.gateway_token_hint:

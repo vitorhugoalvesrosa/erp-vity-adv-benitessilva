@@ -299,3 +299,80 @@ def relatorio(request, formato):
         linhas=linhas[: limite_de_linhas(formato)], filtros=filtros, usuario=request.user, total_registros=len(linhas),
     )
     return resposta_relatorio(relatorio, formato)
+
+
+def procurar_processos(texto, limite=8):
+    """Processos do ERP pelo número (colado com ou sem pontuação), título, cliente ou parte contrária."""
+    texto = (texto or "").strip()[:100]
+    if not texto:
+        return [], ""
+    digitos = somente_digitos(texto)
+    numero = formatar_cnj(digitos) if len(digitos) == 20 else ""
+    qs = Processo.objects.select_related("cliente")
+    if numero:
+        exatos = list(qs.filter(numero_cnj=numero)[:1]) or list(
+            p for p in qs.filter(numero_cnj__contains=digitos[-4:]) if somente_digitos(p.numero_cnj) == digitos
+        )[:1]
+        return exatos, numero
+    filtro = Q(titulo__icontains=texto) | Q(cliente__nome__icontains=texto) | Q(parte_contraria__icontains=texto)
+    if len(digitos) >= 4:
+        filtro |= Q(numero_cnj__icontains=texto) | Q(numero_cnj__startswith=digitos[:7])
+    return list(qs.filter(filtro).order_by("-atualizado_em")[:limite]), ""
+
+
+@login_required
+def buscar_processo(request):
+    """Sugestões para o campo "Processo" dos formulários (prazo, tarefa, recurso)."""
+    from django.http import JsonResponse
+    from django.urls import reverse
+    from django.utils.http import urlencode
+
+    if not request.user.has_perm("juridico.view_processo"):
+        raise PermissionDenied
+    encontrados, numero = procurar_processos(request.GET.get("q"))
+    cadastrar = ""
+    if numero and not encontrados and request.user.has_perm("juridico.add_processo"):
+        cadastrar = f"{reverse('record-create', args=['processos'])}?{urlencode({'numero_cnj': numero})}"
+    return JsonResponse({
+        "numero": numero,
+        "exato": bool(numero and encontrados),
+        "cadastrar": cadastrar,
+        "resultados": [
+            {
+                "id": p.pk,
+                "numero": p.numero_cnj,
+                "titulo": p.titulo,
+                "cliente": p.cliente.nome if p.cliente_id else "",
+                "tribunal": " · ".join(x for x in (p.tribunal, p.vara) if x),
+            }
+            for p in encontrados
+        ],
+    })
+
+
+@login_required
+@require_POST
+def recurso_situacao(request, pk):
+    """Troca rápida da situação do recurso, na ficha do processo."""
+    from django.shortcuts import get_object_or_404
+    from django.urls import reverse
+
+    from juridico.models import Recurso
+
+    if not request.user.has_perm("juridico.change_recurso"):
+        raise PermissionDenied
+    recurso = get_object_or_404(Recurso, pk=pk)
+    status = request.POST.get("status", "")
+    if status in Recurso.Status.values:
+        recurso.status = status
+        campos = ["status", "atualizado_em"]
+        if status == Recurso.Status.INTERPOSTO and not recurso.data_interposicao:
+            recurso.data_interposicao = timezone.localdate()
+            campos.append("data_interposicao")
+        resultado = request.POST.get("resultado", "")
+        if status == Recurso.Status.JULGADO and resultado in Recurso.Resultado.values:
+            recurso.resultado = resultado
+            campos.append("resultado")
+        recurso.save(update_fields=campos)
+        messages.success(request, f"{recurso.get_tipo_display()}: {recurso.get_status_display().lower()}.")
+    return redirect(f"{reverse('processo-ai', args=[recurso.processo_id])}#recursos")

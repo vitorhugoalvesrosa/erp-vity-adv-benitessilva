@@ -1120,3 +1120,88 @@ class CompromissoPessoal(models.Model):
     def clean(self):
         if self.hora_inicio and self.hora_fim and self.hora_fim < self.hora_inicio:
             raise ValidationError({"hora_fim": "O fim deve ser depois do início."})
+
+
+class Recurso(models.Model):
+    """Recurso acompanhado pelo escritório dentro de um processo, editável como uma tarefa."""
+
+    class Tipo(models.TextChoices):
+        APELACAO = "apelacao", "Apelação"
+        AGRAVO_INSTRUMENTO = "agravo_instrumento", "Agravo de instrumento"
+        AGRAVO_INTERNO = "agravo_interno", "Agravo interno"
+        EMBARGOS_DECLARACAO = "embargos_declaracao", "Embargos de declaração"
+        RECURSO_INOMINADO = "recurso_inominado", "Recurso inominado"
+        RECURSO_ORDINARIO = "recurso_ordinario", "Recurso ordinário"
+        AGRAVO_PETICAO = "agravo_peticao", "Agravo de petição"
+        RECURSO_REVISTA = "recurso_revista", "Recurso de revista"
+        RECURSO_ESPECIAL = "recurso_especial", "Recurso especial (STJ)"
+        RECURSO_EXTRAORDINARIO = "recurso_extraordinario", "Recurso extraordinário (STF)"
+        AGRAVO_RESP_RE = "agravo_resp_re", "Agravo em REsp / RE"
+        OUTRO = "outro", "Outro"
+
+    class Polo(models.TextChoices):
+        ESCRITORIO = "escritorio", "Interposto por nós"
+        CONTRARIA = "contraria", "Interposto pela parte contrária (contrarrazões)"
+
+    class Status(models.TextChoices):
+        A_INTERPOR = "a_interpor", "A interpor"
+        INTERPOSTO = "interposto", "Interposto"
+        CONTRARRAZOES = "contrarrazoes", "Contrarrazões"
+        AGUARDANDO = "aguardando", "Aguardando julgamento"
+        JULGADO = "julgado", "Julgado"
+        TRANSITADO = "transitado", "Transitado em julgado"
+        DESISTENCIA = "desistencia", "Desistência / não interposto"
+
+    class Resultado(models.TextChoices):
+        PROVIDO = "provido", "Provido"
+        PARCIAL = "parcial", "Parcialmente provido"
+        IMPROVIDO = "improvido", "Não provido"
+        NAO_CONHECIDO = "nao_conhecido", "Não conhecido"
+
+    processo = models.ForeignKey(Processo, on_delete=models.CASCADE, related_name="recursos", verbose_name="Processo")
+    tipo = models.CharField("Tipo de recurso", max_length=30, choices=Tipo.choices, default=Tipo.APELACAO)
+    polo = models.CharField("Quem recorre", max_length=20, choices=Polo.choices, default=Polo.ESCRITORIO)
+    status = models.CharField("Situação", max_length=20, choices=Status.choices, default=Status.A_INTERPOR)
+    numero = models.CharField(
+        "Número do recurso", max_length=30, blank=True, help_text="Se o recurso tiver número próprio no tribunal."
+    )
+    tribunal = models.CharField("Tribunal", max_length=100, blank=True)
+    orgao_julgador = models.CharField("Câmara / turma", max_length=255, blank=True)
+    relator = models.CharField("Relator(a)", max_length=255, blank=True)
+    decisao_recorrida = models.CharField(
+        "Decisão recorrida", max_length=255, blank=True, help_text="Ex.: sentença de 10/11/2026, decisão de fls. 230."
+    )
+    prazo_final = models.DateField(
+        "Prazo final", null=True, blank=True, help_text="Último dia para interpor o recurso ou as contrarrazões."
+    )
+    data_interposicao = models.DateField("Interposto em", null=True, blank=True)
+    data_julgamento = models.DateField("Julgamento", null=True, blank=True, help_text="Data da sessão ou do julgamento.")
+    resultado = models.CharField("Resultado", max_length=20, choices=Resultado.choices, blank=True)
+    responsavel = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recursos_responsavel", verbose_name="Responsável"
+    )
+    observacoes = models.TextField("Observações", blank=True)
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    ENCERRADOS = (Status.JULGADO, Status.TRANSITADO, Status.DESISTENCIA)
+
+    class Meta:
+        ordering = ["processo", "-criado_em"]
+        verbose_name = "Recurso"
+        verbose_name_plural = "Recursos"
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} — {self.processo.numero_cnj}"
+
+    @property
+    def em_aberto(self):
+        return self.status not in self.ENCERRADOS
+
+    @property
+    def prazo_vencido(self):
+        return bool(
+            self.prazo_final
+            and self.status in (self.Status.A_INTERPOR, self.Status.CONTRARRAZOES)
+            and self.prazo_final < timezone.localdate()
+        )

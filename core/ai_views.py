@@ -16,7 +16,7 @@ from juridico.ai import (
     perguntar_assistente,
     resumir_processo,
 )
-from juridico.models import Processo, Publicacao
+from juridico.models import Processo, Publicacao, Recurso
 from juridico.teor import estruturar_teor, titulo_legivel
 
 from .ai import (
@@ -279,6 +279,11 @@ def processo_ai(request, pk):
             "atendimentos": processo.atendimentos.all()[:5],
             "movimentacoes": processo.movimentacoes.all()[:10],
             "instancias": _instancias(processo),
+            "recursos": processo.recursos.select_related("responsavel"),
+            "recurso_status": Recurso.Status.choices,
+            "pode_editar_recurso": request.user.has_perm("juridico.change_recurso"),
+            "pode_criar_recurso": request.user.has_perm("juridico.add_recurso"),
+            "pode_excluir_recurso": request.user.has_perm("juridico.delete_recurso"),
             "prazos_abertos": processo.prazos.filter(status="aberto").order_by("data_vencimento")[:6],
             "documentos": (
                 processo.documentos_cliente.defer("conteudo").order_by("-enviado_em")[:8]

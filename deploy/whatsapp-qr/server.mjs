@@ -22,7 +22,7 @@ import makeWASocket, {
 import {
   criarPool, estadoDaSessao, guardarContato, guardarMensagem, jidDoContato, lerMensagem, prepararTabelas
 } from './banco.mjs'
-import { conteudoParaEnvio, motivoParaIgnorar, paraWebhook, somenteDigitos, statusParaWebhook } from './conteudo.mjs'
+import { conteudoParaEnvio, jidLimpo, motivoParaIgnorar, paraWebhook, somenteDigitos, statusParaWebhook } from './conteudo.mjs'
 
 const PORT = Number(process.env.PORT || 3000)
 const TOKEN = (process.env.GATEWAY_TOKEN || '').trim()
@@ -141,6 +141,7 @@ async function tratarEntrada (msg, tipoEvento = 'notify') {
   entrega.recebidas += 1
   logger.warn({ tipoEvento, de: convertido.telefone, id: msg.key.id }, 'Mensagem recebida; repassando ao ERP')
   await guardarContato(pool, convertido.telefone, convertido.jid)
+  if (convertido.lid) lidDoTelefone.set(convertido.telefone, convertido.lid)
   if (convertido.temMidia) await guardarMensagem(pool, msg)
   await entregar(convertido.payload)
 }
@@ -214,13 +215,20 @@ async function processarFila () {
 
 // --- Envio --------------------------------------------------------------------------------------
 
+// LID (identificador de privacidade) de cada telefone, visto nas mensagens recebidas.
+const lidDoTelefone = new Map()
+
+async function consultarJid (telefone) {
+  const [resultado] = await sock.onWhatsApp(`${telefone}@s.whatsapp.net`).catch(() => [])
+  return resultado?.exists ? jidLimpo(resultado.jid) : null
+}
+
 async function resolverJid (telefone) {
   const salvo = await jidDoContato(pool, telefone)
-  if (salvo) return salvo
-  const [resultado] = await sock.onWhatsApp(`${telefone}@s.whatsapp.net`)
-  if (!resultado?.exists) return null
-  await guardarContato(pool, telefone, resultado.jid)
-  return resultado.jid
+  if (salvo) return jidLimpo(salvo)
+  const jid = await consultarJid(telefone)
+  if (jid) await guardarContato(pool, telefone, jid)
+  return jid
 }
 
 async function enviar (pedido) {
@@ -228,7 +236,26 @@ async function enviar (pedido) {
   if (!telefone) throw new ErroHttp(400, 'Informe o telefone.')
   const jid = await resolverJid(telefone)
   if (!jid) throw new ErroHttp(422, 'Este número não tem WhatsApp.')
-  const enviada = await sock.sendMessage(jid, conteudoParaEnvio(pedido))
+  const conteudo = conteudoParaEnvio(pedido)
+  let enviada
+  try {
+    enviada = await sock.sendMessage(jid, conteudo)
+  } catch (falha) {
+    if (!/bad-request/i.test(String(falha?.message))) throw falha
+    // O WhatsApp recusou o endereço salvo: tenta o número consultado agora e o LID do contato.
+    const alternativas = [await consultarJid(telefone), lidDoTelefone.get(telefone)]
+      .filter((alt, i, todas) => alt && alt !== jid && todas.indexOf(alt) === i)
+    logger.warn({ jid, alternativas }, 'Envio recusado (bad-request); tentando outro endereço')
+    let ultimoErro = falha
+    for (const alt of alternativas) {
+      try {
+        enviada = await sock.sendMessage(alt, conteudo)
+        if (alt.endsWith('@s.whatsapp.net')) await guardarContato(pool, telefone, alt)
+        break
+      } catch (erroAlt) { ultimoErro = erroAlt }
+    }
+    if (!enviada) throw ultimoErro
+  }
   return { id: enviada?.key?.id || '', telefone: jid.endsWith('@s.whatsapp.net') ? somenteDigitos(jid) : telefone }
 }
 

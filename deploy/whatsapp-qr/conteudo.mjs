@@ -15,10 +15,18 @@ export function remetente (key = {}) {
   if (!jid || IGNORAR.some((fim) => jid.endsWith(fim))) return null
   if (jid.endsWith('@lid')) {
     const pn = key.senderPn || key.participantPn || key.remoteJidAlt || ''
-    if (pn) return { telefone: somenteDigitos(pn), jid: pn.includes('@') ? pn : `${somenteDigitos(pn)}@s.whatsapp.net` }
+    if (pn) return { telefone: somenteDigitos(pn), jid: `${somenteDigitos(pn)}@s.whatsapp.net`, lid: jidLimpo(jid) }
     return { telefone: somenteDigitos(jid), jid }
   }
-  return { telefone: somenteDigitos(jid), jid }
+  return { telefone: somenteDigitos(jid), jid: jidLimpo(jid) }
+}
+
+// Remove o sufixo de aparelho (ex.: "5521...:12@s.whatsapp.net"): enviar para o JID de um aparelho
+// específico faz o WhatsApp responder "bad-request".
+export function jidLimpo (jid) {
+  const [usuario, dominio] = String(jid || '').split('@')
+  if (!dominio) return jid
+  return `${usuario.split(':')[0]}@${dominio}`
 }
 
 // Tira os "envelopes" (mensagem temporária, visualização única, documento com legenda...).
@@ -130,6 +138,7 @@ export function paraWebhook (msg) {
   if (conteudo.temMidia) mensagem[conteudo.tipo].id = msg.key.id // o ERP baixa o arquivo pelo id da mensagem
   return {
     jid: quem.jid,
+    lid: quem.lid || null,
     telefone: quem.telefone,
     temMidia: Boolean(conteudo.temMidia),
     payload: {

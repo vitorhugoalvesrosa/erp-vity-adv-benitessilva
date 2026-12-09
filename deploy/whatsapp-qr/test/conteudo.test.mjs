@@ -40,7 +40,7 @@ test('ignora grupos, status, mensagens próprias e confirmações', () => {
 test('contato com LID usa o telefone real quando o WhatsApp informa', () => {
   assert.deepEqual(
     remetente({ remoteJid: '1234567@lid', senderPn: '5521988887777@s.whatsapp.net' }),
-    { telefone: '5521988887777', jid: '5521988887777@s.whatsapp.net' }
+    { telefone: '5521988887777', jid: '5521988887777@s.whatsapp.net', lid: '1234567@lid' }
   )
   assert.deepEqual(remetente({ remoteJid: '1234567@lid' }), { telefone: '1234567', jid: '1234567@lid' })
 })
@@ -79,4 +79,10 @@ test('motivo para ignorar: decifragem, grupo, própria, antiga e normal', async 
   assert.equal(motivoParaIgnorar(base({ conversation: 'oi' }, { fromMe: true }), agora), 'propria')
   assert.equal(motivoParaIgnorar({ ...base({ conversation: 'oi' }), messageTimestamp: 1764500000 - 5 * 86400 }, agora), 'antiga')
   assert.equal(motivoParaIgnorar(base({ protocolMessage: { type: 0 } }), agora), 'semConteudo')
+})
+
+test('jidLimpo remove o sufixo de aparelho', async () => {
+  const { jidLimpo } = await import('../conteudo.mjs')
+  assert.equal(jidLimpo('5521982628899:12@s.whatsapp.net'), '5521982628899@s.whatsapp.net')
+  assert.equal(jidLimpo('123@lid'), '123@lid')
 })

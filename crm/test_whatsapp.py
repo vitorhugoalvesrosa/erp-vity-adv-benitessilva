@@ -270,6 +270,89 @@ class BotTests(WhatsAppBaseTestCase):
         self.assertEqual(conversa.status, ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR)
 
 
+class BotMenuTests(WhatsAppBaseTestCase):
+    MENU = "Olá! Digite: 1. Consulta 2. Processo 3. Áreas 4. Horário 5. Recepção"
+
+    def configurar_menu(self, **extra):
+        return self.configure(
+            welcome_message=self.MENU, handoff_message="Transferindo.", menu_transfer_options="4, 5", **extra
+        )
+
+    def enviados(self):
+        return [p["text"]["body"] for p in self.graph.sent]
+
+    def test_oi_recebe_o_menu_e_nao_transfere(self):
+        self.configurar_menu()
+        self.post_webhook(evento(texto("wamid.1", "Oi")))
+        self.post_webhook(evento(texto("wamid.2", "teste")))
+        self.post_webhook(evento(texto("wamid.3", "quero falar com um atendente")))
+        self.assertEqual(self.enviados(), [self.MENU, self.MENU, self.MENU])
+        conversa = ConversaWhatsApp.objects.get()
+        self.assertTrue(conversa.bot_ativo)
+        self.assertTrue(conversa.bot_menu_enviado)
+
+    def test_opcoes_4_e_5_transferem(self):
+        for numero, opcao in enumerate(["4", "5."], start=1):
+            with self.subTest(opcao=opcao):
+                WhatsAppConfiguration.objects.all().delete()
+                ConversaWhatsApp.objects.all().delete()
+                self.graph.calls.clear()
+                self.configurar_menu()
+                self.post_webhook(evento(texto(f"wamid.{numero}a", "Oi")))
+                self.post_webhook(evento(texto(f"wamid.{numero}b", opcao)))
+                self.assertEqual(self.enviados(), [self.MENU, "Transferindo."])
+                conversa = ConversaWhatsApp.objects.get()
+                self.assertFalse(conversa.bot_ativo)
+                self.assertEqual(conversa.status, ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR)
+
+    def test_outra_opcao_sem_ia_nao_transfere(self):
+        self.configurar_menu()
+        self.post_webhook(evento(texto("wamid.1", "Oi")))
+        self.post_webhook(evento(texto("wamid.2", "1")))
+        self.assertEqual(self.enviados(), [self.MENU, self.MENU])
+        self.assertTrue(ConversaWhatsApp.objects.get().bot_ativo)
+
+    def test_ia_responde_a_opcao_e_nunca_transfere(self):
+        self.configurar_menu()
+        AIConfiguration.objects.create(
+            provider=AIConfiguration.Provider.ANTHROPIC,
+            model="claude-haiku-5-5",
+            api_key_encrypted=encrypt_text("sk-ant-api-test-0000000000000000001234"),
+            enable_whatsapp=True,
+        )
+        r = {"resposta": "Atuamos em trabalhista e família.", "transferir_para_humano": True}
+        with patch.object(ai, "_dispatch", return_value=ai.AIResult(text=json.dumps(r), data=r)):
+            self.post_webhook(evento(texto("wamid.1", "Oi")))
+            self.post_webhook(evento(texto("wamid.2", "3")))
+        self.assertEqual(self.enviados(), [self.MENU, "Atuamos em trabalhista e família."])
+        conversa = ConversaWhatsApp.objects.get()
+        self.assertTrue(conversa.bot_ativo)
+        self.assertEqual(conversa.bot_opcao, "3")
+
+    def test_com_atendente_o_bot_fica_quieto_ate_10_min_sem_mensagem_do_cliente(self):
+        self.configurar_menu()
+        self.post_webhook(evento(texto("wamid.1", "Oi")))
+        self.post_webhook(evento(texto("wamid.2", "5")))
+        self.post_webhook(evento(texto("wamid.3", "Alô?")))
+        self.assertEqual(self.enviados(), [self.MENU, "Transferindo."])
+
+        ConversaWhatsApp.objects.update(ultima_entrada_em=timezone.now() - timedelta(minutes=10))
+        self.post_webhook(evento(texto("wamid.4", "Oi de novo")))
+        self.assertEqual(self.enviados(), [self.MENU, "Transferindo.", self.MENU])
+        conversa = ConversaWhatsApp.objects.get()
+        self.assertTrue(conversa.bot_ativo)
+        self.assertIsNone(conversa.atendente)
+
+    def test_menos_de_10_min_nao_reinicia(self):
+        self.configurar_menu()
+        self.post_webhook(evento(texto("wamid.1", "Oi")))
+        self.post_webhook(evento(texto("wamid.2", "5")))
+        ConversaWhatsApp.objects.update(ultima_entrada_em=timezone.now() - timedelta(minutes=9))
+        self.post_webhook(evento(texto("wamid.3", "Oi")))
+        self.assertEqual(self.enviados(), [self.MENU, "Transferindo."])
+        self.assertFalse(ConversaWhatsApp.objects.get().bot_ativo)
+
+
 class AtendimentoViewsTests(WhatsAppBaseTestCase):
     def setUp(self):
         super().setUp()

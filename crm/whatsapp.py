@@ -14,6 +14,7 @@ import re
 import secrets
 import urllib.request
 from dataclasses import dataclass
+from datetime import timedelta
 from urllib.error import HTTPError, URLError
 
 from django.conf import settings
@@ -654,6 +655,7 @@ def _registrar_entrada(message, nome_contato):
             **midia,
         )
         agora = timezone.now()
+        _reiniciar_se_inativa(conversa, agora)
         conversa.ultima_entrada_em = agora
         conversa.ultima_mensagem_em = agora
         conversa.ultima_mensagem_texto = _resumo(entrada)
@@ -696,6 +698,37 @@ BOT_SCHEMA = {
     "required": ["resposta", "transferir_para_humano"],
     "additionalProperties": False,
 }
+
+
+def _reiniciar_se_inativa(conversa, agora):
+    """Cliente sem escrever há `bot_inactivity_minutes`: a conversa volta para o bot e
+    a próxima mensagem dele recebe as boas-vindas de novo, mesmo se estava com a equipe."""
+    config = get_configuration()
+    if not config or not config.bot_enabled or not config.bot_inactivity_minutes:
+        return
+    anterior = conversa.ultima_entrada_em
+    if not anterior or agora - anterior < timedelta(minutes=config.bot_inactivity_minutes):
+        return
+    conversa.bot_ativo = True
+    conversa.atendente = None
+    conversa.bot_menu_enviado = False
+    conversa.bot_opcao = ""
+
+
+def _opcao_do_menu(texto):
+    """'4', '4.', '4)' ou ' 4 ' viram '4'; qualquer outra coisa vira ''."""
+    texto = (texto or "").strip().rstrip(".)").strip()
+    return texto if re.fullmatch(r"\d{1,2}", texto) else ""
+
+
+def _enviar_menu(conversa, cred):
+    config = cred.config
+    texto = config.welcome_message if config else WhatsAppConfiguration._meta.get_field("welcome_message").default
+    mensagem = enviar_texto(conversa, texto, gerada_por_ia=True, cred=cred)
+    conversa.bot_menu_enviado = True
+    conversa.bot_opcao = ""
+    conversa.save(update_fields=["bot_menu_enviado", "bot_opcao", "atualizada_em"])
+    return mensagem
 
 
 def _historico_para_ia(conversa):
@@ -749,6 +782,10 @@ def responder_automaticamente(conversa, entrada):
     if entrada.tipo == MensagemWhatsApp.Tipo.REACAO:
         return None
 
+    menu = config.menu_options_transfer() if config else set()
+    if menu:
+        return _responder_pelo_menu(conversa, entrada, cred, menu)
+
     if _pediu_atendente(entrada.texto, config):
         _transferir(conversa, cred)
         return None
@@ -801,3 +838,75 @@ def responder_automaticamente(conversa, entrada):
     mensagem = enviar_texto(conversa, texto, gerada_por_ia=True, cred=cred)
     _transferir(conversa, cred, mensagem_cliente=False)
     return mensagem
+
+
+def _responder_pelo_menu(conversa, entrada, cred, opcoes_transferir):
+    """Atendimento por menu numerado (as boas-vindas). Só as opções em
+    `opcoes_transferir` passam a conversa para a equipe; o resto nunca transfere."""
+    from core.ai import AIError, feature_enabled
+    from core.models import AIUsageLog
+
+    opcao = _opcao_do_menu(entrada.texto)
+    if opcao and opcao in opcoes_transferir:
+        conversa.bot_opcao = opcao
+        conversa.save(update_fields=["bot_opcao", "atualizada_em"])
+        _transferir(conversa, cred)
+        return None
+
+    # Início da sessão, ou o cliente ainda não escolheu: (re)envia o menu.
+    if not conversa.bot_menu_enviado or (not conversa.bot_opcao and not opcao):
+        return _enviar_menu(conversa, cred)
+
+    if opcao:
+        conversa.bot_opcao = opcao
+        conversa.save(update_fields=["bot_opcao", "atualizada_em"])
+
+    if not feature_enabled(AIUsageLog.Feature.WHATSAPP):
+        # Sem IA não há o que responder às outras opções: mostra o menu de novo.
+        return _enviar_menu(conversa, cred)
+    try:
+        return _responder_opcao_com_ia(conversa, cred, opcoes_transferir)
+    except AIError:
+        logger.warning("IA indisponível no atendimento do WhatsApp; reenviando o menu.")
+        return _enviar_menu(conversa, cred)
+
+
+def _responder_opcao_com_ia(conversa, cred, opcoes_transferir):
+    from core.ai import generate
+    from core.models import AIUsageLog, CompanyProfile
+
+    config = cred.config
+    historico = _historico_para_ia(conversa)
+    if not historico:
+        return None
+    perfil = CompanyProfile.objects.defer("logo_data").first()
+    escritorio = (perfil.trade_name or perfil.legal_name) if perfil else "do escritório"
+    transferir = ", ".join(sorted(opcoes_transferir))
+    system = BOT_SYSTEM_PROMPT.format(escritorio=escritorio).split(" Marque transferir_para_humano")[0]
+    system += (
+        f"\n\nO atendimento segue este menu, enviado ao cliente:\n{config.welcome_message.strip()}\n\n"
+        f"O cliente escolheu a opção {conversa.bot_opcao}. Responda sobre ela. Você não transfere a "
+        f"conversa: se o cliente quiser falar com a equipe, diga para digitar {transferir}. "
+        "Sempre devolva transferir_para_humano=false."
+    )
+    if config.bot_instructions.strip():
+        system += f"\n\nInformações do escritório (use somente se forem úteis):\n{config.bot_instructions.strip()}"
+    conta = conversa.conta
+    system += (
+        f"\n\nDados já conhecidos do contato: nome={conversa.nome_exibicao!r}, "
+        f"tipo_pessoa={conta.get_tipo_pessoa_display()}, status_no_crm={conta.get_status_display()}."
+    )
+    resultado = generate(
+        AIUsageLog.Feature.WHATSAPP,
+        historico[-1]["content"],
+        history=historico[:-1],
+        system=system,
+        json_schema=BOT_SCHEMA,
+        max_tokens=2000,
+        effort="low",
+    )
+    resposta = ((resultado.data or {}).get("resposta") or "").strip()
+    if not resposta:
+        return None
+    # transferir_para_humano é ignorado de propósito: no menu, só as opções configuradas transferem.
+    return enviar_texto(conversa, resposta[:4096], gerada_por_ia=True, cred=cred)

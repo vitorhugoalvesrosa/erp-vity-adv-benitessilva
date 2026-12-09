@@ -274,12 +274,16 @@ def acao(request, pk):
         conversa.atendente = None
         conversa.bot_ativo = True
         conversa.status = ConversaWhatsApp.Status.ATIVA
+        conversa.bot_menu_enviado = False
+        conversa.bot_opcao = ""
         mensagem = "O bot voltou a responder este contato."
     elif action == "encerrar":
         conversa.status = ConversaWhatsApp.Status.ENCERRADA
         conversa.atendente = None
         conversa.bot_ativo = True
         conversa.nao_lidas = 0
+        conversa.bot_menu_enviado = False
+        conversa.bot_opcao = ""
         mensagem = "Conversa encerrada. Se o cliente escrever de novo, o bot recomeça o atendimento."
     elif action == "reabrir":
         conversa.status = ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR

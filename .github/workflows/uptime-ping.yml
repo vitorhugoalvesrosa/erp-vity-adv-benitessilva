@@ -1,0 +1,23 @@
+name: Uptime ping (dias úteis 8h-19h)
+
+on:
+  schedule:
+    # Horários em UTC (Brasília = UTC-3): 11:00-21:55 UTC = 8:00-18:55 BRT
+    - cron: "*/5 11-21 * * 1-5"
+    # 22:00 UTC = 19:00 BRT (último ping do dia)
+    - cron: "0 22 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping do site
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 --retry 2 https://erp-vity-adv.benitessilva.com)
+          echo "HTTP $code"
+          if [ "$code" -ge 400 ] || [ "$code" = "000" ]; then
+            echo "::error::Site fora do ar (HTTP $code)"
+            exit 1
+          fi

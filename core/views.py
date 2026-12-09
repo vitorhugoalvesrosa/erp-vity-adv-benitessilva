@@ -38,6 +38,7 @@ from juridico.models import (
     ModeloDocumento,
     Movimentacao,
     Prazo,
+    Recurso,
     Processo,
     ProcessoEncontrado,
     Publicacao,
@@ -68,6 +69,7 @@ from .forms import (
     MovimentacaoForm,
     PedidoVendaForm,
     PrazoForm,
+    RecursoForm,
     ProcessoForm,
     ProdutoForm,
     PropostaForm,
@@ -238,6 +240,23 @@ MODULES = {
             ("status", "Status", "choice"),
         ],
         "search": ("titulo", "processo__numero_cnj", "responsavel__username"),
+        "select_related": ("processo", "responsavel"),
+    },
+    "recursos": {
+        "title": "Recursos",
+        "singular": "recurso",
+        "app": "juridico",
+        "model": Recurso,
+        "form": RecursoForm,
+        "columns": [
+            ("processo", "Processo", "text"),
+            ("tipo", "Recurso", "choice"),
+            ("polo", "Quem recorre", "choice"),
+            ("status", "Situação", "choice"),
+            ("prazo_final", "Prazo final", "date"),
+            ("responsavel", "Responsável", "text"),
+        ],
+        "search": ("processo__numero_cnj", "processo__titulo", "numero", "relator", "orgao_julgador"),
         "select_related": ("processo", "responsavel"),
     },
     "tarefas": {
@@ -1145,6 +1164,8 @@ def record_edit(request, module, pk=None):
             return redirect("cliente-documentos", pk=saved.pk)
         if _voltar_para(request):
             return redirect(_voltar_para(request))
+        if module == "recursos":
+            return redirect(f"{reverse('processo-ai', args=[saved.processo_id])}#recursos")
         if module in ("prazos", "tarefas"):
             from .agenda_views import url_agenda
 
@@ -1605,3 +1626,4 @@ def send_notice(request):
         "core/email_notice_form.html",
         {"form": form, "page_title": "Enviar comunicado", "active_module": "email"},
     )
+

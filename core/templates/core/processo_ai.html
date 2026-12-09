@@ -106,6 +106,55 @@
                 </section>
             {% endif %}
 
+            <section class="panel" id="recursos">
+                <div class="panel-header">
+                    <div><h2>Recursos</h2><p>Recursos acompanhados pelo escritório neste processo: tipo, situação, prazo, câmara e relator.</p></div>
+                    {% if pode_criar_recurso %}<a class="button button-secondary" href="{% url 'record-create' module='recursos' %}?processo={{ processo.pk }}&next={{ request.path|urlencode }}%23recursos"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg> Novo recurso</a>{% endif %}
+                </div>
+                {% if recursos %}
+                    <div class="recursos">
+                        {% for recurso in recursos %}
+                            <article class="recurso{% if not recurso.em_aberto %} is-encerrado{% endif %}{% if recurso.prazo_vencido %} is-vencido{% endif %}">
+                                <header class="recurso-topo">
+                                    <div>
+                                        <strong>{{ recurso.get_tipo_display }}</strong>
+                                        <small class="muted">{{ recurso.get_polo_display }}</small>
+                                    </div>
+                                    <span class="badge {% if recurso.status == 'a_interpor' or recurso.status == 'contrarrazoes' %}badge-warning{% elif recurso.status == 'julgado' or recurso.status == 'transitado' %}badge-success{% elif recurso.status == 'desistencia' %}badge-neutral{% else %}badge-info{% endif %}">{{ recurso.get_status_display }}</span>
+                                </header>
+                                <dl class="recurso-dados">
+                                    {% if recurso.prazo_final %}<div class="{% if recurso.prazo_vencido %}is-vencido{% endif %}"><dt>Prazo final</dt><dd class="num">{{ recurso.prazo_final|date:"d/m/Y" }}{% if recurso.prazo_vencido %} · vencido{% endif %}</dd></div>{% endif %}
+                                    {% if recurso.decisao_recorrida %}<div><dt>Decisão recorrida</dt><dd>{{ recurso.decisao_recorrida }}</dd></div>{% endif %}
+                                    {% if recurso.numero %}<div><dt>Número</dt><dd class="num">{{ recurso.numero }}</dd></div>{% endif %}
+                                    {% if recurso.tribunal or recurso.orgao_julgador %}<div><dt>Tribunal / câmara</dt><dd>{{ recurso.tribunal }}{% if recurso.tribunal and recurso.orgao_julgador %} · {% endif %}{{ recurso.orgao_julgador }}</dd></div>{% endif %}
+                                    {% if recurso.relator %}<div><dt>Relator(a)</dt><dd>{{ recurso.relator }}</dd></div>{% endif %}
+                                    {% if recurso.data_interposicao %}<div><dt>Interposto em</dt><dd class="num">{{ recurso.data_interposicao|date:"d/m/Y" }}</dd></div>{% endif %}
+                                    {% if recurso.data_julgamento %}<div><dt>Julgamento</dt><dd class="num">{{ recurso.data_julgamento|date:"d/m/Y" }}</dd></div>{% endif %}
+                                    {% if recurso.resultado %}<div><dt>Resultado</dt><dd><strong>{{ recurso.get_resultado_display }}</strong></dd></div>{% endif %}
+                                    <div><dt>Responsável</dt><dd>{{ recurso.responsavel.get_full_name|default:recurso.responsavel.username }}</dd></div>
+                                </dl>
+                                {% if recurso.observacoes %}<p class="recurso-obs">{{ recurso.observacoes|linebreaksbr }}</p>{% endif %}
+                                {% if pode_editar_recurso %}
+                                    <footer class="recurso-acoes">
+                                        <form method="post" action="{% url 'recurso-situacao' pk=recurso.pk %}" class="recurso-situacao">
+                                            {% csrf_token %}
+                                            <label class="visually-hidden" for="situacao-{{ recurso.pk }}">Situação</label>
+                                            <select class="form-select" id="situacao-{{ recurso.pk }}" name="status" onchange="this.form.submit()">
+                                                {% for valor, rotulo in recurso_status %}<option value="{{ valor }}"{% if valor == recurso.status %} selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+                                            </select>
+                                        </form>
+                                        <a class="text-link" href="{% url 'record-edit' module='recursos' pk=recurso.pk %}?next={{ request.path|urlencode }}%23recursos">Editar</a>
+                                        {% if pode_excluir_recurso %}<a class="text-link text-danger" href="{% url 'record-delete' module='recursos' pk=recurso.pk %}?next={{ request.path|urlencode }}%23recursos">Excluir</a>{% endif %}
+                                    </footer>
+                                {% endif %}
+                            </article>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="muted recursos-vazio">Nenhum recurso cadastrado neste processo.</p>
+                {% endif %}
+            </section>
+
             <section class="panel">
                 <div class="panel-header">
                     <div><h2>Últimas movimentações</h2><p>Consulta nacional no DataJud (CNJ): o tribunal é identificado pelo número do processo.</p></div>

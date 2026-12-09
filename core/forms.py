@@ -30,6 +30,7 @@ from juridico.models import (
     Prazo,
     Processo,
     Publicacao,
+    Recurso,
     Tarefa,
     Timesheet,
 )
@@ -56,6 +57,76 @@ class ERPPasswordResetForm(PasswordResetForm):
         self.fields["email"].widget.attrs.update(
             {"class": "form-control", "autocomplete": "email"}
         )
+
+
+class ProcessoBuscaWidget(forms.Widget):
+    """Campo "Processo" em que se cola o número (com ou sem pontuação) ou se digita cliente/título.
+
+    Envia o id escolhido no campo oculto; se a pessoa só colar o número e salvar, o texto vai em
+    "<nome>_busca" e o formulário encontra o processo por ele.
+    """
+
+    def render(self, name, value, attrs=None, renderer=None):
+        from django.urls import reverse
+        from django.utils.html import format_html
+
+        attrs = attrs or {}
+        processo = None
+        if value not in (None, ""):
+            processo = Processo.objects.select_related("cliente").filter(pk=value).first()
+        texto = f"{processo.numero_cnj} · {processo.titulo}" if processo else ""
+        info = ""
+        if processo:
+            info = " · ".join(x for x in (processo.cliente.nome if processo.cliente_id else "", processo.tribunal) if x)
+        return format_html(
+            '<div class="proc-busca" data-proc-busca data-url="{url}">'
+            '<input type="hidden" name="{name}" value="{valor}" data-proc-id>'
+            '<div class="proc-busca-campo">'
+            '<input type="search" id="{id}" name="{name}_busca" class="form-control" value="{texto}" autocomplete="off" '
+            'spellcheck="false" placeholder="Cole o número do processo ou digite o cliente, a parte ou o título" '
+            'data-proc-texto aria-autocomplete="list">'
+            '<div class="proc-busca-lista" role="listbox" data-proc-lista hidden></div>'
+            '</div>'
+            '<p class="proc-busca-info{classe}" data-proc-info>{info}</p>'
+            "</div>",
+            url=reverse("processos-buscar"),
+            name=name,
+            valor=processo.pk if processo else "",
+            id=attrs.get("id", f"id_{name}"),
+            texto=texto,
+            classe=" is-ok" if processo else "",
+            info=f"✓ {info}" if processo else "",
+        )
+
+    def value_from_datadict(self, data, files, name):
+        return data.get(name) or ""
+
+
+class ProcessoBuscaMixin:
+    """Troca o select enorme de processos pela busca por número colado (prazo, tarefa, recurso)."""
+
+    def _usar_busca_de_processo(self):
+        if "processo" in self.fields:
+            self.fields["processo"].widget = ProcessoBuscaWidget()
+            self.fields["processo"].help_text = (
+                "Cole o número do processo (com ou sem pontos e traços) ou digite o nome do cliente."
+            )
+
+    def clean_processo(self):
+        processo = self.cleaned_data.get("processo")
+        texto = (self.data.get(self.add_prefix("processo_busca")) or "").strip()
+        if processo or not texto:
+            return processo
+        from .processos_views import procurar_processos
+
+        encontrados, numero = procurar_processos(texto)
+        if numero and encontrados:
+            return encontrados[0]
+        if numero:
+            raise forms.ValidationError(f"O processo {numero} não está cadastrado. Cadastre-o primeiro em Processos.")
+        if len(encontrados) == 1:
+            return encontrados[0]
+        raise forms.ValidationError("Escolha o processo na lista de sugestões.")
 
 
 class ERPModelForm(forms.ModelForm):
@@ -450,13 +521,44 @@ class MovimentacaoForm(ERPModelForm):
         fields = ("processo", "data", "descricao", "origem")
 
 
-class PrazoForm(ERPModelForm):
+class PrazoForm(ProcessoBuscaMixin, ERPModelForm):
     class Meta:
         model = Prazo
-        fields = ("processo", "titulo", "responsavel", "data_vencimento", "status", "observacoes")
+        fields = ("processo", "titulo", "data_vencimento", "responsavel", "status", "observacoes")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._usar_busca_de_processo()
+        self.fields["titulo"].widget.attrs["placeholder"] = "Ex.: Contestação, réplica, recurso de apelação"
 
 
-class TarefaForm(ERPModelForm):
+class RecursoForm(ProcessoBuscaMixin, ERPModelForm):
+    class Meta:
+        model = Recurso
+        fields = (
+            "processo",
+            "tipo",
+            "polo",
+            "status",
+            "prazo_final",
+            "responsavel",
+            "decisao_recorrida",
+            "numero",
+            "tribunal",
+            "orgao_julgador",
+            "relator",
+            "data_interposicao",
+            "data_julgamento",
+            "resultado",
+            "observacoes",
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._usar_busca_de_processo()
+
+
+class TarefaForm(ProcessoBuscaMixin, ERPModelForm):
     class Meta:
         model = Tarefa
         fields = (
@@ -470,6 +572,10 @@ class TarefaForm(ERPModelForm):
             "recorrencia",
             "recorrencia_fim",
         )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._usar_busca_de_processo()
 
     def clean(self):
         cleaned = super().clean()

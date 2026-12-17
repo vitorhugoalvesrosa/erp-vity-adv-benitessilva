@@ -1,0 +1,30 @@
+name: Atualizar publicações (4 vezes ao dia)
+
+on:
+  schedule:
+    # Horários em UTC (Brasília = UTC-3): 7h, 11h, 15h e 19h em Brasília, todos os dias.
+    - cron: "0 10,14,18,22 * * *"
+  workflow_dispatch:
+
+jobs:
+  publicacoes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Puxar publicações do DJEN
+        env:
+          ROTINA_TOKEN: ${{ secrets.ROTINA_TOKEN }}
+        run: |
+          if [ -z "$ROTINA_TOKEN" ]; then
+            echo "::error::Cadastre o segredo ROTINA_TOKEN no GitHub (o mesmo valor do Render)."
+            exit 1
+          fi
+          # O servidor pode estar dormindo (plano gratuito): a primeira resposta demora.
+          code=$(curl -s -o resposta.json -w "%{http_code}" --max-time 120 --retry 3 --retry-delay 20 \
+            -X POST -H "Authorization: Bearer $ROTINA_TOKEN" \
+            https://erp-vity-adv.benitessilva.com/rotinas/publicacoes/)
+          echo "HTTP $code"; cat resposta.json; echo
+          if [ "$code" != "200" ]; then
+            echo "::error::A rotina de publicações falhou (HTTP $code)"
+            exit 1
+          fi

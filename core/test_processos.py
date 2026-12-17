@@ -204,3 +204,41 @@ class BuscaPelaTelaDeProcessosTests(Base):
         ficha = self.client.get(reverse("advogado-detalhe", args=[katia.pk]))
         self.assertRedirects(ficha, reverse("record-list", args=["processos"]) + f"?advogado={katia.pk}",
                              fetch_redirect_response=False)
+
+
+@override_settings(ROTINA_TOKEN="segredo-de-teste", **AUTOMATICO)
+class RotinaPublicacoesTests(Base):
+    url = "/rotinas/publicacoes/"
+
+    def setUp(self):
+        self.client.logout()  # a rotina roda sem usuário logado
+        self.advogado = Advogado.objects.create(nome="Kátia Mileny", oab_numero="184436", oab_uf="RJ", ativo=True)
+
+    def chamar(self, token="segredo-de-teste"):
+        with mock.patch.object(djen, "urlopen", resposta_djen([item(CNJ_NOVO)])), self.captureOnCommitCallbacks(
+            execute=True
+        ):
+            return self.client.post(self.url, HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_token_certo_puxa_publicacoes_de_todos_os_advogados(self):
+        resposta = self.chamar()
+        self.assertEqual(resposta.json(), {"agendados": 1})
+        self.advogado.refresh_from_db()
+        self.assertIsNotNone(self.advogado.ultima_busca_em)
+
+    def test_nao_repete_quem_acabou_de_ser_atualizado(self):
+        self.chamar()
+        self.assertEqual(self.chamar().json(), {"agendados": 0})
+        duas_horas = timezone.now() - timedelta(hours=2)
+        Advogado.objects.update(busca_iniciada_em=duas_horas, ultima_busca_em=duas_horas)
+        self.assertEqual(self.chamar().json(), {"agendados": 1})
+
+    def test_token_errado_ou_get_recusados(self):
+        self.assertEqual(self.chamar("outro").status_code, 403)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.advogado.refresh_from_db()
+        self.assertIsNone(self.advogado.ultima_busca_em)
+
+    @override_settings(ROTINA_TOKEN="")
+    def test_sem_token_configurado_o_endereco_nao_existe(self):
+        self.assertEqual(self.chamar("").status_code, 404)

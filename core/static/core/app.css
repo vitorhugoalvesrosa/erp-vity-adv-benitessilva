@@ -6615,6 +6615,16 @@ body:has(.wa-composer, .wa-window-closed) .vity-window {
     width: 80px;
 }
 
+.pub-prazo-form .pub-prazo-texto {
+    display: grid;
+    gap: 4px;
+    flex-basis: 100%;
+}
+
+.pub-prazo-form .pub-prazo-texto .form-control {
+    width: 100%;
+}
+
 /* ---------- Processos (ERP + DJEN, com pesquisa) ---------- */
 
 .notice.proc-notice {

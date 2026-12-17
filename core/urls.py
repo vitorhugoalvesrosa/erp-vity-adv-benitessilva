@@ -19,6 +19,7 @@ from . import (
     jurisprudencia_views,
     processos_views,
     publicacoes_views,
+    rotinas_views,
     settings_views,
     support_views,
     usuarios_views,
@@ -27,6 +28,7 @@ from . import (
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("rotinas/publicacoes/", rotinas_views.atualizar_publicacoes, name="rotina-publicacoes"),
     path("administracao/", views.administration, name="admin-settings"),
     path(
         "administracao/identidade-visual/",

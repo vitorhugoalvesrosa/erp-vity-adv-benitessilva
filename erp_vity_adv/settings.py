@@ -213,6 +213,9 @@ DJEN_PROXY_TOKEN = os.getenv("DJEN_PROXY_TOKEN", "")
 DJEN_BUSCA_AUTOMATICA = os.getenv("DJEN_BUSCA_AUTOMATICA", "1") == "1" and "test" not in sys.argv
 DJEN_BUSCA_EM_SEGUNDO_PLANO = True
 DJEN_ATUALIZAR_A_CADA_HORAS = int(os.getenv("DJEN_ATUALIZAR_A_CADA_HORAS", "24"))
+# Rotina agendada (GitHub Actions, 4 vezes ao dia) que puxa as publicações novas do DJEN.
+# Sem o token, o endereço da rotina não existe (404).
+ROTINA_TOKEN = os.getenv("ROTINA_TOKEN", "")
 
 # WhatsApp Cloud API e IA do primeiro atendimento
 WHATSAPP_PHONE_ID = os.getenv("WHATSAPP_PHONE_ID", "")

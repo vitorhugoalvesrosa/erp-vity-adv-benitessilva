@@ -85,11 +85,13 @@ def agendar_busca(advogado, dias=PRIMEIRA_BUSCA_DIAS):
     return True
 
 
-def atualizar_vencidos():
+def atualizar_vencidos(horas=None):
     """Agenda a busca dos advogados ativos sem busca nas últimas N horas. Devolve quantos agendou."""
     if not ativa():
         return 0
-    limite = timezone.now() - timedelta(hours=getattr(settings, "DJEN_ATUALIZAR_A_CADA_HORAS", 24))
+    if horas is None:
+        horas = getattr(settings, "DJEN_ATUALIZAR_A_CADA_HORAS", 24)
+    limite = timezone.now() - timedelta(hours=horas)
     agendados = 0
     for advogado in Advogado.objects.filter(ativo=True).filter(
         Q(ultima_busca_em__isnull=True) | Q(ultima_busca_em__lt=limite)

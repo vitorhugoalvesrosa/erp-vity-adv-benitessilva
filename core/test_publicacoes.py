@@ -148,6 +148,19 @@ class PrazoDaPublicacaoTests(Base):
         pub.refresh_from_db()
         self.assertFalse(pub.processada)  # só fica tratada quando concluir
 
+    def test_texto_do_tratamento_vira_titulo_na_agenda(self):
+        pub = self.pub(publicada_em=date(2026, 11, 30), prazo_ia_dias=15)
+        url = reverse("publicacao-ai", args=[pub.pk])
+        self.client.post(url, {"action": "criar_prazo", "dias": "15", "titulo": "  Apresentar   contestação "})
+        prazo = Prazo.objects.get(publicacao=pub)
+        self.assertEqual(prazo.titulo, "Apresentar contestação")
+        agenda = self.client.get(reverse("agenda") + "?visao=lista")
+        self.assertContains(agenda, "Apresentar contestação")
+        # Outro tratamento no mesmo vencimento é outro prazo; o mesmo texto repetido não duplica.
+        self.client.post(url, {"action": "criar_prazo", "dias": "15", "titulo": "Juntar procuração"})
+        self.client.post(url, {"action": "criar_prazo", "dias": "15", "titulo": "Juntar procuração"})
+        self.assertEqual(pub.prazos.count(), 2)
+
     def test_sem_processo_cria_prazo_e_vincula_depois(self):
         pub = self.pub(processo=None, publicada_em=date(2026, 11, 30))
         resposta = self.client.post(

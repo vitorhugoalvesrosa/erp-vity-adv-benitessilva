@@ -109,11 +109,15 @@
                         {% csrf_token %}
                         <input type="hidden" name="next" value="{{ voltar }}">
                         <input type="hidden" name="action" value="criar_prazo">
+                        <label class="pub-prazo-texto" for="prazo-texto">Tratamento
+                            <input class="form-control" id="prazo-texto" type="text" name="titulo" maxlength="255" placeholder="{{ publicacao.providencia_ia|default:'Ex.: Apresentar contestação' }}">
+                        </label>
                         <label for="prazo-dias">Prazo de</label>
                         <input class="form-control" id="prazo-dias" type="number" name="dias" min="1" max="365" value="{{ prazo_padrao }}">
                         <span>dias úteis</span>
                         <button class="button button-secondary" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg> Adicionar</button>
                     </form>
+                    <p class="helptext">O texto do tratamento é o que aparece na agenda. Em branco, vale a providência sugerida.</p>
                     <p class="helptext">{% if teor.prazo_dias and not publicacao.prazo_ia_dias %}Preenchido com o prazo encontrado no texto (“{{ teor.prazo_texto }}”). {% endif %}Com {{ prazo_padrao }} dias: {{ contagem_prazo }}</p>
                     {% if not publicacao.processo %}
                         <p class="helptext">Processo ainda não cadastrado: o prazo e a tarefa podem ser criados agora e vinculados ao processo depois.</p>

@@ -76,12 +76,18 @@ def vencimento_da_publicacao(publicacao, dias):
     return contagem.vencimento, local, contagem
 
 
-def criar_prazo(publicacao, dias, responsavel):
+def titulo_do_prazo(publicacao, dias, texto=""):
+    """O texto do tratamento digitado vem primeiro: é o que aparece na agenda."""
+    texto = " ".join((texto or "").split())
+    return (texto or publicacao.providencia_ia or f"Prazo de {dias} dias — {publicacao.tipo_comunicacao or publicacao.titulo}")[:255]
+
+
+def criar_prazo(publicacao, dias, responsavel, texto=""):
     """Prazo contado a partir da publicação, com os feriados do local do processo."""
     from juridico.feriados import descrever_contagem
 
     vencimento, local, contagem = vencimento_da_publicacao(publicacao, dias)
-    titulo = publicacao.providencia_ia or f"Prazo de {dias} dias — {publicacao.tipo_comunicacao or publicacao.titulo}"
+    titulo = titulo_do_prazo(publicacao, dias, texto)
     observacoes = (
         f"Criado a partir da publicação de {publicacao.publicada_em:%d/%m/%Y} ({publicacao.tribunal}"
         f"{' · ' + publicacao.orgao if publicacao.orgao else ''}). "
@@ -93,7 +99,7 @@ def criar_prazo(publicacao, dias, responsavel):
     return Prazo.objects.create(
         processo=processo,
         publicacao=publicacao,
-        titulo=titulo[:255],
+        titulo=titulo,
         responsavel=processo.responsavel if processo and processo.responsavel_id else responsavel,
         data_vencimento=vencimento,
         observacoes=observacoes,
@@ -240,8 +246,11 @@ def aplicar_prazo(request, publicacao):
     if not 1 <= dias <= 365:
         messages.error(request, "Informe o prazo em dias (de 1 a 365).")
         return None
+    texto = request.POST.get("titulo", "")
     vencimento = vencimento_da_publicacao(publicacao, dias)[0]
-    repetido = publicacao.prazos.filter(data_vencimento=vencimento, status=Prazo.Status.ABERTO).first()
+    repetido = publicacao.prazos.filter(
+        data_vencimento=vencimento, titulo=titulo_do_prazo(publicacao, dias, texto), status=Prazo.Status.ABERTO
+    ).first()
     if repetido:
         messages.warning(
             request,
@@ -251,10 +260,11 @@ def aplicar_prazo(request, publicacao):
         return repetido
     from juridico.feriados import e_penal
 
-    prazo = criar_prazo(publicacao, dias, request.user)
+    prazo = criar_prazo(publicacao, dias, request.user, texto)
     messages.success(
         request,
-        f"Prazo de {dias} dias {'corridos (processo penal)' if e_penal(publicacao) else 'úteis'} criado, "
+        f"Prazo de {dias} dias {'corridos (processo penal)' if e_penal(publicacao) else 'úteis'} criado "
+        f"(“{prazo.titulo}”), "
         f"vencendo em {prazo.data_vencimento:%d/%m/%Y}. "
         "Quando terminar de tratar, conclua a publicação.",
     )

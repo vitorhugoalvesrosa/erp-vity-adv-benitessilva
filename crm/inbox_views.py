@@ -1,5 +1,7 @@
 """Telas do atendimento pelo WhatsApp: caixa de entrada, conversa e configuração."""
 
+import re
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
@@ -21,6 +23,7 @@ from .whatsapp import (
     baixar_midia,
     credenciais,
     enviar_arquivo,
+    enviar_audio_gravado,
     enviar_modelo,
     enviar_texto,
     formatar_telefone,
@@ -43,6 +46,7 @@ FILTROS = (
     ("encerradas", "Encerradas"),
 )
 INLINE_MIME_PREFIXES = ("image/", "audio/", "video/")
+MIDIA_EM_CACHE_MAX = 5 * 1024 * 1024  # áudios e fotos; vídeos grandes não ficam na memória
 
 
 def _require(request, permission):
@@ -208,10 +212,13 @@ def enviar(request, pk):
     _require(request, PERM_ATENDER)
     conversa = get_object_or_404(ConversaWhatsApp.objects.select_related("conta"), pk=pk)
     arquivo = request.FILES.get("arquivo")
+    audio = request.FILES.get("audio")
     texto = request.POST.get("texto", "")
     ultima = conversa.mensagens.order_by("-pk").values_list("pk", flat=True).first() or 0
     try:
-        if arquivo:
+        if audio:
+            mensagem = enviar_audio_gravado(conversa, audio, usuario=request.user)
+        elif arquivo:
             mensagem = enviar_arquivo(conversa, arquivo, legenda=texto, usuario=request.user)
         else:
             mensagem = enviar_texto(conversa, texto, usuario=request.user)
@@ -356,13 +363,43 @@ def midia(request, pk):
     mensagem = get_object_or_404(MensagemWhatsApp, pk=pk)
     if not mensagem.midia_id:
         raise PermissionDenied
-    try:
-        conteudo, mime = baixar_midia(mensagem.midia_id)
-    except WhatsAppError as exc:
-        return HttpResponse(str(exc), status=502, content_type="text/plain; charset=utf-8")
+    # O player de áudio/vídeo pede o arquivo em pedaços (Range): guarda alguns minutos para não
+    # baixar de novo do WhatsApp a cada pedaço.
+    chave_cache = f"wa-midia-{mensagem.pk}"
+    em_cache = cache.get(chave_cache)
+    if em_cache:
+        conteudo, mime = em_cache
+    else:
+        try:
+            conteudo, mime = baixar_midia(mensagem.midia_id)
+        except WhatsAppError as exc:
+            return HttpResponse(str(exc), status=502, content_type="text/plain; charset=utf-8")
+        if len(conteudo) <= MIDIA_EM_CACHE_MAX:
+            cache.set(chave_cache, (conteudo, mime), 600)
     mime = (mensagem.midia_mime or mime).split(";")[0]
     inline = mime.startswith(INLINE_MIME_PREFIXES) and "svg" not in mime
-    response = HttpResponse(conteudo, content_type=mime if inline else "application/octet-stream")
+    status, inicio, fim = 200, 0, len(conteudo) - 1
+    intervalo = re.match(r"^bytes=(\d*)-(\d*)$", request.headers.get("Range", "").strip())
+    if inline and intervalo and conteudo and (intervalo.group(1) or intervalo.group(2)):
+        if intervalo.group(1):
+            inicio = int(intervalo.group(1))
+            fim = min(int(intervalo.group(2)), len(conteudo) - 1) if intervalo.group(2) else len(conteudo) - 1
+        else:  # "bytes=-500": os últimos 500 bytes
+            inicio = max(len(conteudo) - int(intervalo.group(2)), 0)
+        if inicio > fim:
+            resposta = HttpResponse(status=416)
+            resposta["Content-Range"] = f"bytes */{len(conteudo)}"
+            return resposta
+        status = 206
+    response = HttpResponse(
+        conteudo[inicio:fim + 1] if status == 206 else conteudo,
+        status=status,
+        content_type=mime if inline else "application/octet-stream",
+    )
+    if status == 206:
+        response["Content-Range"] = f"bytes {inicio}-{fim}/{len(conteudo)}"
+    if inline:
+        response["Accept-Ranges"] = "bytes"
     nome = (mensagem.midia_nome or f"whatsapp-{mensagem.pk}").replace('"', "")
     response["Content-Disposition"] = f'{"inline" if inline else "attachment"}; filename="{nome}"'
     response["X-Content-Type-Options"] = "nosniff"

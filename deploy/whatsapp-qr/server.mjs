@@ -150,6 +150,8 @@ async function tratarEntrada (msg, tipoEvento = 'notify') {
 let entregando = false
 
 async function entregar (payload) {
+  // Sem ERP configurado (ex.: uma instância de teste), não enfileira nada: a fila é compartilhada.
+  if (!ERP_WEBHOOK_URL) return
   await pool.query('insert into wa_gateway_fila (payload) values ($1)', [JSON.stringify(payload)])
   processarFila().catch((e) => logger.error(e))
 }
@@ -219,7 +221,16 @@ const lidDoTelefone = new Map()
 
 async function consultarJid (telefone) {
   const [resultado] = await sock.onWhatsApp(`${telefone}@s.whatsapp.net`).catch(() => [])
+  if (resultado?.exists && resultado.lid) lidDoTelefone.set(telefone, jidLimpo(resultado.lid))
   return resultado?.exists ? jidLimpo(resultado.jid) : null
+}
+
+// LID do contato pelo mapeamento da própria biblioteca (Baileys 7): consulta o WhatsApp se preciso.
+async function consultarLid (telefone) {
+  const mapa = sock?.signalRepository?.lidMapping
+  if (!mapa?.getLIDForPN) return null
+  const lid = await mapa.getLIDForPN(`${telefone}@s.whatsapp.net`).catch(() => null)
+  return lid ? jidLimpo(lid) : null
 }
 
 async function resolverJid (telefone) {
@@ -241,8 +252,9 @@ async function enviar (pedido) {
     enviada = await sock.sendMessage(jid, conteudo)
   } catch (falha) {
     if (!/bad-request/i.test(String(falha?.message))) throw falha
-    // O WhatsApp recusou o endereço salvo: tenta o número consultado agora e o LID do contato.
-    const alternativas = [await consultarJid(telefone), lidDoTelefone.get(telefone)]
+    // O WhatsApp recusou o endereço salvo: tenta o número consultado agora e o LID do contato
+    // (contatos que o WhatsApp migrou para LID só recebem pelo LID).
+    const alternativas = [await consultarJid(telefone), lidDoTelefone.get(telefone), await consultarLid(telefone)]
       .filter((alt, i, todas) => alt && alt !== jid && todas.indexOf(alt) === i)
     logger.warn({ jid, alternativas }, 'Envio recusado (bad-request); tentando outro endereço')
     let ultimoErro = falha
@@ -255,7 +267,14 @@ async function enviar (pedido) {
     }
     if (!enviada) throw ultimoErro
   }
-  return { id: enviada?.key?.id || '', telefone: jid.endsWith('@s.whatsapp.net') ? somenteDigitos(jid) : telefone }
+  // Guarda a mídia enviada para o ERP mostrar (e tocar o áudio) na conversa, como as recebidas.
+  const comMidia = Boolean(pedido.arquivo && enviada?.key?.id && enviada?.message)
+  if (comMidia) await guardarMensagem(pool, enviada).catch((e) => logger.error(e))
+  return {
+    id: enviada?.key?.id || '',
+    telefone: jid.endsWith('@s.whatsapp.net') ? somenteDigitos(jid) : telefone,
+    midia: comMidia
+  }
 }
 
 // --- HTTP ---------------------------------------------------------------------------------------

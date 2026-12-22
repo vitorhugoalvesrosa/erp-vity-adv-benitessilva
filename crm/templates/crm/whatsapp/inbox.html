@@ -69,7 +69,19 @@
                                 <input type="file" name="arquivo" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.mp3,.ogg,.mp4" data-file hidden>
                             </label>
                             <textarea class="form-control" name="texto" rows="1" maxlength="4096" placeholder="Escreva uma mensagem" aria-label="Mensagem" data-text></textarea>
+                            <button class="icon-button wa-mic" type="button" title="Gravar áudio" data-mic hidden>
+                                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg>
+                                <span class="visually-hidden">Gravar áudio</span>
+                            </button>
                             <button class="button" type="submit" data-send>Enviar</button>
+                        </div>
+                        <div class="wa-recorder" data-recorder hidden>
+                            <span class="wa-recorder-dot" data-recorder-dot aria-hidden="true"></span>
+                            <span class="num" data-recorder-time aria-live="polite">0:00</span>
+                            <audio class="wa-audio" controls data-recorder-preview hidden></audio>
+                            <button class="button button-secondary" type="button" data-recorder-stop>Parar</button>
+                            <button class="button button-secondary" type="button" data-recorder-discard hidden>Descartar</button>
+                            <button class="button" type="button" data-recorder-send hidden>Enviar áudio</button>
                         </div>
                         <p class="wa-composer-hint">
                             Enter envia, Shift+Enter quebra a linha.
@@ -214,6 +226,104 @@
                     send.disabled = false;
                     send.classList.remove("is-loading");
                     text.focus();
+                }
+            });
+
+            // --- Áudio: grava no navegador e manda como mensagem de voz -----------------------
+            const mic = composer.querySelector("[data-mic]");
+            const recorderBox = composer.querySelector("[data-recorder]");
+            const recTime = composer.querySelector("[data-recorder-time]");
+            const recDot = composer.querySelector("[data-recorder-dot]");
+            const recPreview = composer.querySelector("[data-recorder-preview]");
+            const recStop = composer.querySelector("[data-recorder-stop]");
+            const recDiscard = composer.querySelector("[data-recorder-discard]");
+            const recSend = composer.querySelector("[data-recorder-send]");
+            const LIMITE_SEGUNDOS = 15 * 60;
+            const FORMATOS = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+            const podeGravar = window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext;
+            if (mic && podeGravar) mic.hidden = false;
+            let gravador = null, fluxo = null, partes = [], gravacao = null, inicio = 0, relogio = null;
+
+            const mostrarErro = (mensagem) => { errorBox.textContent = mensagem; errorBox.hidden = false; };
+            const tempo = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+            const pararFluxo = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); fluxo = null; };
+            const limparGravacao = () => {
+                window.clearInterval(relogio);
+                pararFluxo();
+                if (recPreview.src) URL.revokeObjectURL(recPreview.src);
+                recPreview.removeAttribute("src");
+                gravador = null; partes = []; gravacao = null;
+                recorderBox.hidden = true;
+                composer.querySelector(".wa-composer-row").hidden = false;
+            };
+            const extensao = (tipo) => (tipo.includes("ogg") ? "ogg" : tipo.includes("mp4") ? "m4a" : "webm");
+
+            mic && mic.addEventListener("click", async () => {
+                errorBox.hidden = true;
+                try {
+                    fluxo = await navigator.mediaDevices.getUserMedia({ audio: true });
+                } catch (erro) {
+                    mostrarErro("Não foi possível usar o microfone. Permita o acesso ao microfone no navegador e tente de novo.");
+                    return;
+                }
+                const tipo = FORMATOS.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+                gravador = new MediaRecorder(fluxo, tipo ? { mimeType: tipo } : undefined);
+                partes = [];
+                gravador.addEventListener("dataavailable", (e) => { if (e.data && e.data.size) partes.push(e.data); });
+                gravador.addEventListener("stop", () => {
+                    window.clearInterval(relogio);
+                    pararFluxo();
+                    gravacao = new Blob(partes, { type: gravador.mimeType || tipo || "audio/webm" });
+                    recPreview.src = URL.createObjectURL(gravacao);
+                    recPreview.hidden = false;
+                    recDot.classList.remove("is-recording");
+                    recStop.hidden = true;
+                    recDiscard.hidden = false;
+                    recSend.hidden = false;
+                });
+                composer.querySelector(".wa-composer-row").hidden = true;
+                recorderBox.hidden = false;
+                recPreview.hidden = true;
+                recStop.hidden = false;
+                recDiscard.hidden = true;
+                recSend.hidden = true;
+                recDot.classList.add("is-recording");
+                recTime.textContent = "0:00";
+                inicio = Date.now();
+                relogio = window.setInterval(() => {
+                    const s = (Date.now() - inicio) / 1000;
+                    recTime.textContent = tempo(s);
+                    if (s >= LIMITE_SEGUNDOS && gravador && gravador.state === "recording") gravador.stop();
+                }, 250);
+                gravador.start(1000);
+            });
+            recStop.addEventListener("click", () => { if (gravador && gravador.state === "recording") gravador.stop(); });
+            recDiscard.addEventListener("click", limparGravacao);
+            recSend.addEventListener("click", async () => {
+                if (!gravacao || !gravacao.size) return;
+                recSend.disabled = true;
+                recSend.classList.add("is-loading");
+                errorBox.hidden = true;
+                const dados = new FormData();
+                dados.append("csrfmiddlewaretoken", composer.querySelector("[name=csrfmiddlewaretoken]").value);
+                dados.append("audio", gravacao, `audio.${extensao(gravacao.type)}`);
+                try {
+                    const response = await fetch(composer.action, {
+                        method: "POST",
+                        headers: { "X-Requested-With": "fetch" },
+                        body: dados,
+                    });
+                    const data = await response.json();
+                    if (data.mensagem) append(data.mensagem);
+                    if (!response.ok) throw new Error(data.erro || "Não foi possível enviar o áudio.");
+                    limparGravacao();
+                    scrollToEnd();
+                    poll();
+                } catch (error) {
+                    mostrarErro(error.message || "Não foi possível enviar o áudio.");
+                } finally {
+                    recSend.disabled = false;
+                    recSend.classList.remove("is-loading");
                 }
             });
         })();

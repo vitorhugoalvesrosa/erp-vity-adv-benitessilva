@@ -69,11 +69,15 @@ def desconectar(cred):
     return _pedido(cred, "POST", "desconectar", {})
 
 
-def enviar(cred, telefone, *, texto="", conteudo=None, mime="", nome="", tipo=""):
-    """Envia texto ou arquivo. Devolve (id da mensagem, telefone confirmado pelo WhatsApp)."""
+def enviar(cred, telefone, *, texto="", conteudo=None, mime="", nome="", tipo="", voz=False):
+    """Envia texto ou arquivo. Devolve (id da mensagem, telefone confirmado pelo WhatsApp).
+
+    `voz=True` com áudio OGG/Opus manda como mensagem de voz (o microfone do WhatsApp)."""
     pedido = {"telefone": telefone, "texto": texto}
     if conteudo is not None:
         pedido.update(arquivo=base64.b64encode(conteudo).decode("ascii"), mime=mime, nome=nome, tipo=tipo)
+        if voz:
+            pedido["voz"] = True
     data = _pedido(cred, "POST", "enviar", pedido)
     if not data.get("id"):
         raise ErroGateway("O WhatsApp não confirmou o envio.")

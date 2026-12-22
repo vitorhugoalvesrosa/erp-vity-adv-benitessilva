@@ -16,7 +16,7 @@ usermod -aG sudo erp
 install -d -m 700 -o erp -g erp /home/erp/.ssh
 echo "$CHAVE" > /home/erp/.ssh/authorized_keys
 chown erp:erp /home/erp/.ssh/authorized_keys; chmod 600 /home/erp/.ssh/authorized_keys
-echo "erp ALL=(ALL) NOPASSWD: /bin/systemctl restart erp, /bin/systemctl reload nginx" > /etc/sudoers.d/erp-deploy
+echo "erp ALL=(ALL) NOPASSWD: /bin/systemctl restart erp, /bin/systemctl reload nginx, /bin/systemctl restart erp-whatsapp" > /etc/sudoers.d/erp-deploy
 
 # Firewall (SSH continua liberado antes de ligar)
 ufw allow OpenSSH; ufw allow 'Nginx Full'; ufw --force enable

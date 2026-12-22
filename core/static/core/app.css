@@ -7966,3 +7966,30 @@ a.pub-chip {
 .aviso-texto { margin: 0.5rem 0; white-space: pre-wrap; }
 .avisos-tipo { margin-top: 1rem; }
 .avisos-abas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+
+/* Gravação de áudio no atendimento WhatsApp */
+.wa-composer-row[hidden],
+.wa-recorder[hidden],
+.wa-mic[hidden],
+.wa-recorder [hidden] { display: none !important; }
+.wa-mic { cursor: pointer; }
+.wa-recorder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+}
+.wa-recorder .wa-audio { flex: 1 1 220px; min-width: 0; height: 36px; }
+.wa-recorder-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--text-3, #9ca3af);
+}
+.wa-recorder-dot.is-recording {
+    background: #dc2626;
+    animation: wa-gravando 1s ease-in-out infinite;
+}
+@keyframes wa-gravando { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .wa-recorder-dot.is-recording { animation: none; } }

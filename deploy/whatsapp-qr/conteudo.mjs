@@ -168,12 +168,21 @@ export function statusParaWebhook (atualizacao) {
 }
 
 // Monta o conteúdo a enviar pelo Baileys a partir do pedido do ERP.
-export function conteudoParaEnvio ({ texto, arquivo, mime, nome, tipo }) {
+// Áudio em OGG/Opus vai como mensagem de voz (o "microfone" do WhatsApp); outros formatos de
+// áudio (MP3, M4A...) vão como arquivo de áudio, que o WhatsApp não aceita como voz.
+export function ehMensagemDeVoz (mime, voz) {
+  return Boolean(voz) && /^audio\/ogg/i.test(String(mime || ''))
+}
+
+export function conteudoParaEnvio ({ texto, arquivo, mime, nome, tipo, voz }) {
   if (!arquivo) return { text: String(texto || '') }
   const buffer = Buffer.from(arquivo, 'base64')
   const legenda = texto ? { caption: String(texto) } : {}
   if (tipo === 'image') return { image: buffer, mimetype: mime, ...legenda }
   if (tipo === 'video') return { video: buffer, mimetype: mime, ...legenda }
-  if (tipo === 'audio') return { audio: buffer, mimetype: mime, ptt: false }
+  if (tipo === 'audio') {
+    if (ehMensagemDeVoz(mime, voz)) return { audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+    return { audio: buffer, mimetype: mime, ptt: false }
+  }
   return { document: buffer, mimetype: mime || 'application/octet-stream', fileName: nome || 'arquivo', ...legenda }
 }

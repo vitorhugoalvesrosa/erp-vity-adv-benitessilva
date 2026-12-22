@@ -8,7 +8,7 @@ apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade
 DEBIAN_FRONTEND=noninteractive apt-get -y install \
   python3.12 python3.12-venv python3-dev build-essential libpq-dev \
   postgresql-common nginx certbot python3-certbot-nginx \
-  git ufw fail2ban rclone unattended-upgrades
+  git ufw fail2ban rclone unattended-upgrades ffmpeg
 
 # Usuário de trabalho
 id erp &>/dev/null || adduser --disabled-password --gecos "" erp

@@ -86,3 +86,16 @@ test('jidLimpo remove o sufixo de aparelho', async () => {
   assert.equal(jidLimpo('5521982628899:12@s.whatsapp.net'), '5521982628899@s.whatsapp.net')
   assert.equal(jidLimpo('123@lid'), '123@lid')
 })
+
+test('áudio OGG/Opus gravado vai como mensagem de voz; MP3 vai como arquivo de áudio', () => {
+  const arquivo = Buffer.from('OggS').toString('base64')
+  const voz = conteudoParaEnvio({ arquivo, mime: 'audio/ogg', tipo: 'audio', voz: true })
+  assert.equal(voz.ptt, true)
+  assert.equal(voz.mimetype, 'audio/ogg; codecs=opus')
+  assert.equal(voz.audio.toString(), 'OggS')
+  const mp3 = conteudoParaEnvio({ arquivo, mime: 'audio/mpeg', tipo: 'audio', voz: true })
+  assert.equal(mp3.ptt, false)
+  assert.equal(mp3.mimetype, 'audio/mpeg')
+  const oggSemVoz = conteudoParaEnvio({ arquivo, mime: 'audio/ogg', tipo: 'audio' })
+  assert.equal(oggSemVoz.ptt, false)
+})

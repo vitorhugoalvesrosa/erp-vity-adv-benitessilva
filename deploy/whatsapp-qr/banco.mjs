@@ -49,7 +49,11 @@ export async function estadoDaSessao (pool, sessao) {
           const dados = {}
           await Promise.all(ids.map(async (id) => {
             let valor = await ler(`${tipo}-${id}`)
-            if (tipo === 'app-state-sync-key' && valor) valor = proto.Message.AppStateSyncKeyData.fromObject(valor)
+            if (tipo === 'app-state-sync-key' && valor) {
+              // Baileys 7 trocou fromObject por create; mantém as duas formas.
+              const Tipo = proto.Message.AppStateSyncKeyData
+              valor = Tipo.fromObject ? Tipo.fromObject(valor) : Tipo.create(valor)
+            }
             dados[id] = valor
           }))
           return dados

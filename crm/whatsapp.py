@@ -392,9 +392,35 @@ def enviar_arquivo(conversa, arquivo, *, legenda="", usuario=None, cred=None):
     tipo = TIPOS_ARQUIVO.get(mime)
     if not tipo:
         raise WhatsAppError("Formato não aceito. Envie PDF, Word, Excel, TXT, JPG, PNG, MP3, OGG ou MP4.")
+    return _enviar_midia(
+        conversa, conteudo=arquivo.read(), mime=mime, nome=arquivo.name[:255], tipo=tipo,
+        legenda=legenda, usuario=usuario, cred=cred,
+    )
+
+
+def enviar_audio_gravado(conversa, arquivo, *, usuario=None, cred=None):
+    """Áudio gravado na tela da conversa: vira mensagem de voz (OGG/Opus) e vai como o microfone
+    do WhatsApp. O áudio enviado fica disponível para ouvir na própria conversa."""
+    from .audio import ErroAudio, converter_para_voz
+
+    if not conversa.janela_aberta:
+        raise WhatsAppError("Áudios só podem ser enviados até 24 h depois da última mensagem do cliente.")
+    if arquivo.size > MAX_ARQUIVO:
+        raise WhatsAppError("A gravação passa de 16 MB, o limite do WhatsApp.")
+    try:
+        voz = converter_para_voz(arquivo.read())
+    except ErroAudio as exc:
+        raise WhatsAppError(str(exc)) from exc
+    if len(voz) > MAX_ARQUIVO:
+        raise WhatsAppError("O áudio passa de 16 MB, o limite do WhatsApp. Grave uma mensagem mais curta.")
+    return _enviar_midia(
+        conversa, conteudo=voz, mime="audio/ogg", nome="audio.ogg", tipo="audio",
+        legenda="", usuario=usuario, cred=cred, voz=True,
+    )
+
+
+def _enviar_midia(conversa, *, conteudo, mime, nome, tipo, legenda, usuario, cred, voz=False):
     cred = cred or credenciais()
-    nome = arquivo.name[:255]
-    conteudo = arquivo.read()
     legenda = (legenda or "").strip()[:1024]
     mensagem = _registrar_saida(
         conversa, texto=legenda, tipo=tipo, usuario=usuario, midia_mime=mime, midia_nome=nome
@@ -402,10 +428,14 @@ def enviar_arquivo(conversa, arquivo, *, legenda="", usuario=None, cred=None):
 
     def envio():
         if cred.por_qrcode:
-            return _enviar_qr(
+            wamid, wa_id = _enviar_qr(
                 cred, conversa.telefone, texto="" if tipo == "audio" else legenda,
-                conteudo=conteudo, mime=mime, nome=nome, tipo=tipo,
+                conteudo=conteudo, mime=mime, nome=nome, tipo=tipo, voz=voz,
             )
+            # O serviço de QR code guarda a mídia enviada: o arquivo abre (e o áudio toca) na conversa.
+            mensagem.midia_id = wamid
+            mensagem.save(update_fields=["midia_id"])
+            return wamid, wa_id
         media_id = _upload_midia(cred, conteudo, mime, nome)
         mensagem.midia_id = media_id
         mensagem.save(update_fields=["midia_id"])

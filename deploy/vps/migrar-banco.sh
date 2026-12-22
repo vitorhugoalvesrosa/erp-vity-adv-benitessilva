@@ -4,6 +4,11 @@
 # ATENÇÃO: --clean apaga e recria os objetos do banco LOCAL (o Neon não é alterado).
 set -euo pipefail
 : "${NEON_URL:?defina NEON_URL (connection string DIRETA, sem -pooler)}"
+# Limpa o "Copy snippet" do Neon: tira "psql", aspas, espaços e channel_binding.
+NEON_URL="${NEON_URL#psql }"; NEON_URL="$(printf '%s' "$NEON_URL" | tr -d "'\"[:space:]")"
+NEON_URL="$(printf '%s' "$NEON_URL" | sed -E 's/[&?]channel_binding=[a-z]+//')"
+case "$NEON_URL" in postgres*://*) ;; *) echo "Isso não parece uma connection string do Neon."; exit 1;; esac
+case "$NEON_URL" in *-pooler*) echo "Use a conexão DIRETA (sem -pooler)."; exit 1;; esac
 set -a; . /srv/erp/.env; set +a
 ARQ=/srv/backups/neon-$(date +%F-%H%M).dump
 pg_dump -Fc --no-owner --no-acl "$NEON_URL" -f "$ARQ"

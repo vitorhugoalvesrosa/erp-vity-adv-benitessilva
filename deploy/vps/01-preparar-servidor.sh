@@ -7,7 +7,7 @@ CHAVE="${1:?Passe sua chave SSH pública entre aspas}"
 apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade
 DEBIAN_FRONTEND=noninteractive apt-get -y install \
   python3.12 python3.12-venv python3-dev build-essential libpq-dev \
-  postgresql-16 postgresql-client-16 nginx certbot python3-certbot-nginx \
+  postgresql-common nginx certbot python3-certbot-nginx \
   git ufw fail2ban rclone unattended-upgrades
 
 # Usuário de trabalho

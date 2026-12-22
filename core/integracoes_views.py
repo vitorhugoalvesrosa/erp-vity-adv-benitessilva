@@ -27,7 +27,7 @@ SERVICOS = {
         "descricao": "Andamento dos processos de qualquer tribunal do Brasil. O tribunal é identificado pelo número CNJ.",
         "passos": [
             "A API pública do CNJ já vem configurada com a chave divulgada na wiki do DataJud.",
-            "O DataJud não responde a servidores fora do Brasil (o Render fica nos EUA): com o ponto de acesso do DJEN configurado, o mesmo projeto na Vercel atende o DataJud (rota /api/datajud; faça um novo deploy dele).",
+            "O DataJud não responde a servidores fora do Brasil (a VPS do ERP fica nos EUA): com o ponto de acesso do DJEN configurado, o mesmo projeto na Vercel atende o DataJud (rota /api/datajud; faça um novo deploy dele).",
             "Se o CNJ trocar a chave, cole a nova aqui (datajud-wiki.cnj.jus.br → API Pública → Acesso).",
             "Na ficha do processo, use “Atualizar pelo DataJud”.",
         ],
@@ -38,7 +38,7 @@ SERVICOS = {
         "passos": [
             "Publique o projeto deploy/djen-proxy na Vercel (região São Paulo) conforme o README da pasta.",
             "Cole aqui o endereço terminado em /api/comunicacao e a senha (PROXY_TOKEN).",
-            "Sem configuração aqui, valem DJEN_BASE_URL e DJEN_PROXY_TOKEN do Render.",
+            "Sem configuração aqui, valem DJEN_BASE_URL e DJEN_PROXY_TOKEN do .env do servidor.",
         ],
     },
 }
@@ -93,7 +93,7 @@ def integracoes(request):
         {"grupo": "Jurídico", "titulo": "DJEN (busca por OAB)", "icone": "search", "url": reverse("integracao-api", args=["djen"]),
          "descricao": SERVICOS["djen"]["descricao"],
          "status": _status(bool((djen and djen.endereco) or getattr(settings, "DJEN_BASE_URL", "")),
-                           texto="Pelo ambiente do Render" if not (djen and djen.endereco) and getattr(settings, "DJEN_BASE_URL", "") else "")},
+                           texto="Pelo .env do servidor" if not (djen and djen.endereco) and getattr(settings, "DJEN_BASE_URL", "") else "")},
         {"grupo": "Atendimento", "titulo": "WhatsApp (Meta)", "icone": "phone-chat", "url": reverse("whatsapp-settings"),
          "descricao": "Caixa de entrada, bot e envio de mensagens aos clientes.",
          "status": _status(bool(whatsapp and whatsapp.access_token_encrypted))},

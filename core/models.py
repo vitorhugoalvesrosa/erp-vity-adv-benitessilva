@@ -60,7 +60,7 @@ class CompanyProfile(models.Model):
     state = models.CharField("UF", max_length=2, default="RJ")
     phone = models.CharField("Telefone", max_length=30, blank=True)
     email = models.EmailField("E-mail da empresa", blank=True)
-    # O logo fica no banco: o disco do Render é apagado a cada deploy.
+    # O logo fica no banco: assim entra no backup junto com o resto dos dados.
     logo_data = models.BinaryField("Logo", editable=False, default=bytes)
     logo_content_type = models.CharField(max_length=30, blank=True, editable=False)
     primary_color = models.CharField(

@@ -248,7 +248,7 @@ DEV_PERMITIR_ENVIOS = os.getenv("ERP_DEV_PERMITIR_ENVIOS", "False").lower() in {
 if AMBIENTE_DEV and not DEV_PERMITIR_ENVIOS:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
-# Erros vão para o console: no Render aparecem em Logs (sem isso, o 500 não deixa rastro).
+# Erros vão para o console: na VPS aparecem em journalctl -u erp (sem isso, o 500 não deixa rastro).
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

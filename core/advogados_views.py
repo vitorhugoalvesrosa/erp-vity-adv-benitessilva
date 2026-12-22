@@ -69,7 +69,7 @@ def buscar_e_avisar(request, advogado, dias):
         logger.exception("Falha inesperada na busca do DJEN para o advogado %s", advogado.pk)
         messages.error(
             request,
-            f"Erro inesperado na busca ({type(exc).__name__}). Tente de novo; se repetir, verifique o log do Render.",
+            f"Erro inesperado na busca ({type(exc).__name__}). Tente de novo; se repetir, verifique o log do servidor (journalctl -u erp).",
         )
         return None
     if not resumo["processos"]:

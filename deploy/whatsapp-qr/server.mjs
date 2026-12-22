@@ -39,6 +39,9 @@ let sock = null
 let iniciando = false
 let sessao = null
 let qrAte = 0
+// Quedas seguidas com "badSession": só depois de muitas (cerca de 1 hora tentando) a sessão é apagada.
+const MAX_FALHAS_SESSAO = 15
+let falhasSeguidas = 0
 let estado = { status: 'desconectado', qr: null, numero: '', nome: '', detalhe: '' }
 // Diagnóstico da entrega ao ERP (aparece na tela Administração → WhatsApp).
 const entrega = { erpConfigurado: Boolean(ERP_WEBHOOK_URL), ultimaOk: null, ultimoErro: '', ultimoErroEm: null, recebidas: 0 }
@@ -102,15 +105,31 @@ async function tratarConexao (atual, u) {
     const eu = jidNormalizedUser(atual.user?.id || '')
     mudarEstado({ status: 'conectado', qr: null, numero: somenteDigitos(eu), nome: atual.user?.name || '', detalhe: '' })
     qrAte = 0
+    falhasSeguidas = 0
     await entregar({ evento: 'conexao', status: 'conectado', numero: estado.numero, nome: estado.nome })
   }
   if (u.connection === 'close') {
     sock = null
     const codigo = u.lastDisconnect?.error?.output?.statusCode
-    if (codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.badSession) {
+    // badSession (500) também é o código que a biblioteca usa para QUALQUER erro de conexão que ela
+    // não reconhece (ex.: o WhatsApp recusar a confirmação de um status). Apagar a sessão nesses
+    // casos obrigava a ler o QR code de novo à toa: só o loggedOut (o celular desconectou o
+    // aparelho) apaga. A sessão "ruim" de verdade só é apagada depois de muitas falhas seguidas.
+    const sessaoRuimDeVerdade = codigo === DisconnectReason.badSession && falhasSeguidas >= MAX_FALHAS_SESSAO
+    if (codigo === DisconnectReason.loggedOut || sessaoRuimDeVerdade) {
+      falhasSeguidas = 0
       await sessao.limpar()
-      mudarEstado({ status: 'desconectado', qr: null, numero: '', nome: '', detalhe: 'O celular desconectou este aparelho.' })
+      mudarEstado({
+        status: 'desconectado', qr: null, numero: '', nome: '',
+        detalhe: sessaoRuimDeVerdade ? 'A sessão não conseguiu reconectar. Gere um novo QR code.' : 'O celular desconectou este aparelho.'
+      })
       await entregar({ evento: 'conexao', status: 'desconectado' })
+    } else if (codigo === DisconnectReason.badSession && temCredenciais()) {
+      falhasSeguidas += 1
+      const espera = Math.min(2000 * 2 ** falhasSeguidas, 5 * 60 * 1000)
+      logger.warn({ codigo, falhasSeguidas, espera }, 'Conexão caiu por erro do WhatsApp; reconectando sem apagar a sessão')
+      mudarEstado({ status: 'reconectando', detalhe: '' })
+      setTimeout(() => conectar().catch((e) => logger.error(e)), espera)
     } else if (codigo === DisconnectReason.connectionReplaced) {
       mudarEstado({ status: 'desconectado', qr: null, detalhe: 'A sessão foi aberta em outro lugar (outro servidor com o mesmo número).' })
     } else if (codigo === DisconnectReason.forbidden) {

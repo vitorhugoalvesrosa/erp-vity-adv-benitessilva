@@ -1,5 +1,5 @@
-// Guarda a sessão do WhatsApp no Postgres (e não em arquivos): no plano gratuito do Render os
-// arquivos somem a cada reinício, e aí seria preciso ler o QR code de novo toda vez.
+// Guarda a sessão do WhatsApp no Postgres (e não em arquivos): assim ela entra no backup do banco
+// e sobrevive a reinstalações, sem precisar ler o QR code de novo.
 import pg from 'pg'
 import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys'
 

@@ -18,10 +18,6 @@ for host in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1,0.0.0.0").split(",")
     if value:
         ALLOWED_HOSTS.append(value)
 
-render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME")
-if render_host:
-    ALLOWED_HOSTS.append(render_host)
-
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",

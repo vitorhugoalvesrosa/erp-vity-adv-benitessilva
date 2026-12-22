@@ -13,9 +13,8 @@ if [ ! -f /srv/erp/whatsapp.env ]; then
   cat > /srv/erp/whatsapp.env <<ENV
 DATABASE_URL=$DB
 PORT=3000
-MANTER_ACORDADO=0
 ERP_WEBHOOK_URL=https://$DOM/api/crm/whatsapp/qrcode/webhook/
-# Cole abaixo o GATEWAY_TOKEN do Render (serviço whatsapp-qr-benitessilva -> Environment)
+# Cole abaixo o GATEWAY_TOKEN (a mesma senha cadastrada no ERP em Administração -> WhatsApp)
 GATEWAY_TOKEN=
 ENV
   chown erp:erp /srv/erp/whatsapp.env; chmod 600 /srv/erp/whatsapp.env

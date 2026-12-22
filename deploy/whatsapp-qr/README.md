@@ -41,8 +41,8 @@ O deploy (`deploy/vps/deploy.sh`) reinstala as dependências e reinicia o servi�
 
 - **Sem perder a conexão nos reinícios**: a sessão fica no Postgres, então, quando o serviço
   reinicia, ele reconecta sozinho, sem novo QR code.
-- **Um serviço por sessão**: dois serviços usando a mesma sessão (por exemplo, um antigo no Render e
-  o da VPS) derrubam a conexão um do outro. Mantenha só um ligado.
+- **Um serviço por sessão**: dois serviços usando a mesma sessão (por exemplo, um de teste e o da
+  produção apontando para o mesmo banco) derrubam a conexão um do outro. Mantenha só um ligado.
 - **Fila de entrega**: se o ERP estiver fora do ar ou reiniciando (num deploy, por exemplo), as mensagens ficam na tabela
   `wa_gateway_fila` e são reenviadas a cada 30 segundos, na ordem.
 - O celular pode ficar desligado por alguns dias. Se passar umas duas semanas sem abrir o WhatsApp

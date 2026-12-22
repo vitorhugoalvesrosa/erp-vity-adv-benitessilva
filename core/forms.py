@@ -179,6 +179,7 @@ class ContaForm(ERPModelForm):
             "documento",
             "email",
             "telefone",
+            "aceita_avisos_whatsapp",
             "status",
             *CAMPOS_PF,
             *CAMPOS_PJ,
@@ -265,6 +266,12 @@ class ContaForm(ERPModelForm):
         if cleaned.get("cep"):
             cleaned["cep"] = formatar_cep(cleaned["cep"])
         return cleaned
+
+    def save(self, commit=True):
+        # Guarda quando o cliente autorizou (ou deixou de autorizar) os avisos pelo WhatsApp.
+        if "aceita_avisos_whatsapp" in self.changed_data:
+            self.instance.aceita_avisos_whatsapp_em = timezone.now()
+        return super().save(commit=commit)
 
 
 class PropostaForm(ERPModelForm):

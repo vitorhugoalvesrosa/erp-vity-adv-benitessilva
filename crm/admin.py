@@ -2,6 +2,7 @@ from django.contrib import admin
 
 from core.admin_site import erp_admin_site
 from .models import (
+    AvisoWhatsApp,
     Conta,
     ConversaWhatsApp,
     FollowUp,
@@ -64,3 +65,11 @@ class WhatsAppConfigurationAdmin(admin.ModelAdmin):
 class FollowUpAdmin(admin.ModelAdmin):
     list_display = ("conta", "responsavel", "canal", "agendamento", "status")
     list_filter = ("canal", "status", "responsavel")
+
+
+@admin.register(AvisoWhatsApp, site=erp_admin_site)
+class AvisoWhatsAppAdmin(admin.ModelAdmin):
+    list_display = ("conta", "tipo", "status", "criado_em", "enviado_em")
+    list_filter = ("tipo", "status")
+    search_fields = ("conta__nome", "texto")
+    readonly_fields = ("chave", "referencia_id", "conversa", "enviado_em", "criado_em", "revisado_por")

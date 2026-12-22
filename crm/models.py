@@ -61,6 +61,13 @@ class Conta(models.Model):
     qualificacao = models.JSONField(default=dict, blank=True)
     score_lead = models.PositiveSmallIntegerField(default=0)
     data_ultima_interacao = models.DateTimeField(null=True, blank=True)
+    aceita_avisos_whatsapp = models.BooleanField(
+        "Aceita avisos pelo WhatsApp",
+        default=False,
+        help_text="O cliente autorizou receber avisos do escritório pelo WhatsApp (audiências, documentos, "
+        "parcelas). Ele pode cancelar a qualquer momento respondendo SAIR.",
+    )
+    aceita_avisos_whatsapp_em = models.DateTimeField(null=True, blank=True, editable=False)
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
@@ -543,3 +550,105 @@ class FollowUp(models.Model):
         ordering = ["agendamento"]
         verbose_name = "Follow-up"
         verbose_name_plural = "Follow-ups"
+
+
+class AvisosWhatsAppConfig(models.Model):
+    """Configuração (única) dos avisos automáticos aos clientes pelo WhatsApp.
+
+    Os textos vazios usam o padrão de crm/avisos.py. Os limites de envio existem para o número
+    não parecer disparo em massa: poucas mensagens por dia, espaçadas e só em horário comercial.
+    """
+
+    ativo = models.BooleanField("Avisos ligados", default=False)
+    revisar_antes = models.BooleanField(
+        "Revisar antes de enviar",
+        default=True,
+        help_text="Os avisos ficam aguardando alguém aprovar em Atendimento WhatsApp → Avisos.",
+    )
+    limite_diario = models.PositiveSmallIntegerField("Limite de avisos por dia", default=30)
+    intervalo_segundos = models.PositiveSmallIntegerField("Intervalo mínimo entre envios (segundos)", default=60)
+    hora_inicio = models.PositiveSmallIntegerField("Enviar a partir de (hora)", default=9)
+    hora_fim = models.PositiveSmallIntegerField("Enviar até (hora)", default=18)
+
+    audiencia_ativo = models.BooleanField("Lembrete de audiência e atendimento", default=True)
+    audiencia_dias = models.PositiveSmallIntegerField("Dias de antecedência", default=1)
+    audiencia_texto = models.TextField("Mensagem", blank=True, default="")
+    andamento_ativo = models.BooleanField("Nova movimentação no processo", default=False)
+    andamento_texto = models.TextField("Mensagem", blank=True, default="")
+    documento_ativo = models.BooleanField("Documento perto de vencer", default=True)
+    documento_dias = models.PositiveSmallIntegerField("Dias de antecedência", default=15)
+    documento_texto = models.TextField("Mensagem", blank=True, default="")
+    parcela_ativo = models.BooleanField("Parcela perto de vencer", default=False)
+    parcela_dias = models.PositiveSmallIntegerField("Dias de antecedência", default=3)
+    parcela_texto = models.TextField("Mensagem", blank=True, default="")
+
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Configuração dos avisos pelo WhatsApp"
+        verbose_name_plural = "Configuração dos avisos pelo WhatsApp"
+
+    def __str__(self):
+        return "Avisos pelo WhatsApp"
+
+    @classmethod
+    def atual(cls):
+        return cls.objects.order_by("pk").first() or cls()
+
+    @staticmethod
+    def _campo(tipo, sufixo):
+        return f"{getattr(tipo, 'value', tipo)}_{sufixo}"
+
+    def tipo_ativo(self, tipo):
+        return bool(getattr(self, self._campo(tipo, "ativo"), False))
+
+    def dias(self, tipo):
+        return getattr(self, self._campo(tipo, "dias"), 0)
+
+    def texto(self, tipo):
+        return (getattr(self, self._campo(tipo, "texto"), "") or "").strip()
+
+
+class AvisoWhatsApp(models.Model):
+    """Um aviso gerado para um cliente. A `chave` impede mandar o mesmo aviso duas vezes."""
+
+    class Tipo(models.TextChoices):
+        AUDIENCIA = "audiencia", "Lembrete de audiência"
+        ANDAMENTO = "andamento", "Movimentação no processo"
+        DOCUMENTO = "documento", "Documento perto de vencer"
+        PARCELA = "parcela", "Parcela perto de vencer"
+
+    class Status(models.TextChoices):
+        REVISAO = "revisao", "Aguardando revisão"
+        FILA = "fila", "Na fila"
+        ENVIADO = "enviado", "Enviado"
+        ERRO = "erro", "Erro"
+        CANCELADO = "cancelado", "Cancelado"
+
+    conta = models.ForeignKey(Conta, on_delete=models.CASCADE, related_name="avisos_whatsapp", verbose_name="Cliente")
+    tipo = models.CharField("Tipo", max_length=20, choices=Tipo.choices)
+    chave = models.CharField(max_length=120, unique=True)
+    referencia_id = models.PositiveIntegerField(null=True, blank=True)
+    texto = models.TextField("Mensagem")
+    status = models.CharField("Situação", max_length=12, choices=Status.choices, default=Status.FILA, db_index=True)
+    conversa = models.ForeignKey(
+        ConversaWhatsApp, on_delete=models.SET_NULL, null=True, blank=True, related_name="avisos"
+    )
+    erro = models.CharField(max_length=500, blank=True, default="")
+    criado_em = models.DateTimeField(auto_now_add=True)
+    enviado_em = models.DateTimeField(null=True, blank=True)
+    revisado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="avisos_whatsapp_revisados",
+    )
+
+    class Meta:
+        ordering = ["-criado_em", "-pk"]
+        verbose_name = "Aviso pelo WhatsApp"
+        verbose_name_plural = "Avisos pelo WhatsApp"
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} — {self.conta}"

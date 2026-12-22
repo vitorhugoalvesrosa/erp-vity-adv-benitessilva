@@ -12,6 +12,7 @@ Produção: https://erp-vity-adv.benitessilva.com, numa VPS da Contabo (Ubuntu 2
 | WhatsApp por QR (porta 3000) | `erp-whatsapp.service`, publicado em `https://<domínio>/wa-gateway/` |
 | Banco | PostgreSQL 18 na própria VPS, só em localhost |
 | Publicações do DJEN | `erp-publicacoes.timer` (7h, 11h, 15h e 19h de Brasília) |
+| Avisos aos clientes (WhatsApp) | `erp-avisos.timer` (a cada 30 min, dias úteis, 8h–19h; liga em Administração → WhatsApp → Avisos) |
 | Backup | `erp-backup.timer` (3h de Brasília, 14 dias em `/srv/backups`) |
 | Nginx + HTTPS | `/etc/nginx/sites-available/erp`, certificado do Let's Encrypt |
 
@@ -62,6 +63,8 @@ Sem os secrets, o job de deploy só avisa e não publica nada.
 ## Dia a dia
 - Logs do app: `journalctl -u erp -f` · WhatsApp: `journalctl -u erp-whatsapp -f` · Nginx: `/var/log/nginx/` · Postgres: `journalctl -u postgresql`
 - Rotina de publicações: `systemctl list-timers erp-publicacoes` · `journalctl -u erp-publicacoes`
+- Avisos aos clientes: `journalctl -u erp-avisos` · rodar à mão: `sudo systemctl start erp-avisos`
+  (instalar numa VPS já pronta, como root: `cp /srv/erp/app/deploy/vps/erp-avisos.* /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now erp-avisos.timer`)
 - Backup manual: `cd /tmp && sudo -u erp bash /srv/erp/app/deploy/vps/backup.sh`
 - Backup externo: `rclone config` (como erp) e crie um remoto chamado `backup` (B2, Drive, S3...).
   Sem ele, os backups ficam só na VPS.

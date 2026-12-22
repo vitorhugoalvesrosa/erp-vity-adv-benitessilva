@@ -1,0 +1,10 @@
+[Unit]
+Description=ERP - avisos aos clientes pelo WhatsApp
+After=erp.service
+[Service]
+Type=oneshot
+User=erp
+WorkingDirectory=/srv/erp/app
+EnvironmentFile=/srv/erp/.env
+ExecStart=/srv/erp/venv/bin/python manage.py avisos_whatsapp
+TimeoutStartSec=1800

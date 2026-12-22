@@ -1,0 +1,82 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Administração · WhatsApp</p>
+            <h1>Avisos aos clientes</h1>
+            <p>Lembretes automáticos para quem marcou “Aceita avisos pelo WhatsApp” no cadastro ({{ clientes_autorizados }} cliente{{ clientes_autorizados|pluralize }} hoje). Cada evento gera um aviso só, e ele é conferido de novo na hora de sair: audiência remarcada ou parcela paga não recebem lembrete.</p>
+        </div>
+        <div class="page-heading-actions">
+            <a class="button button-secondary" href="{% url 'whatsapp-settings' %}">Voltar ao WhatsApp</a>
+            <a class="button button-secondary" href="{% url 'whatsapp-avisos' %}">Ver avisos</a>
+        </div>
+    </header>
+
+    <p class="notice notice-warning">Para o número não ser bloqueado: só marque clientes que concordaram, mantenha o limite diário baixo no começo e prefira revisar os avisos antes de enviar. Nada sai aos sábados, domingos ou fora do horário abaixo.</p>
+
+    <form method="post" class="panel" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="form-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+
+        <h2>Envio</h2>
+        <div class="form-grid">
+            {% for field in form %}
+                {% if field.name in "ativo revisar_antes limite_diario intervalo_segundos hora_inicio hora_fim" %}
+                    <div class="form-field">
+                        {% if field.field.widget.input_type == "checkbox" %}
+                            <label class="form-checkbox-row" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+                        {% else %}
+                            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            {{ field }}
+                        {% endif %}
+                        {{ field.errors }}
+                        {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
+                    </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+
+        {% for tipo in tipos %}
+            <section class="avisos-tipo">
+                <h2>{{ tipo.titulo }}</h2>
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label class="form-checkbox-row" for="{{ tipo.ativo.id_for_label }}">{{ tipo.ativo }} {{ tipo.ativo.label }}</label>
+                        {{ tipo.ativo.errors }}
+                    </div>
+                    {% if tipo.dias %}
+                        <div class="form-field">
+                            <label for="{{ tipo.dias.id_for_label }}">{{ tipo.dias.label }}</label>
+                            {{ tipo.dias }}
+                            {{ tipo.dias.errors }}
+                        </div>
+                    {% endif %}
+                    <div class="form-field is-wide">
+                        <label for="{{ tipo.texto.id_for_label }}">{{ tipo.texto.label }}</label>
+                        {{ tipo.texto }}
+                        {{ tipo.texto.errors }}
+                        <span class="helptext">{{ tipo.texto.help_text }}</span>
+                    </div>
+                </div>
+            </section>
+        {% endfor %}
+
+        <div class="form-actions">
+            <button class="button" type="submit">Salvar</button>
+        </div>
+    </form>
+
+    {% if config.pk and config.ativo %}
+        <form method="post" class="panel">
+            {% csrf_token %}
+            <div class="panel-header">
+                <div>
+                    <h2>Gerar agora</h2>
+                    <p>Cria já os avisos que estão no prazo, sem esperar a próxima rodada automática (a cada 30 minutos). {% if config.revisar_antes %}Eles ficam aguardando revisão.{% else %}Eles entram na fila e saem aos poucos.{% endif %}</p>
+                </div>
+                <button class="button button-secondary" type="submit" name="action" value="gerar">Gerar avisos</button>
+            </div>
+        </form>
+    {% endif %}
+{% endblock %}

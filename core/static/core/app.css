@@ -7956,3 +7956,13 @@ a.pub-chip {
     margin: 0;
     padding: 16px 20px 20px;
 }
+
+/* Avisos aos clientes pelo WhatsApp */
+.aviso-item {
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.2));
+}
+.aviso-item:last-child { border-bottom: 0; }
+.aviso-texto { margin: 0.5rem 0; white-space: pre-wrap; }
+.avisos-tipo { margin-top: 1rem; }
+.avisos-abas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }

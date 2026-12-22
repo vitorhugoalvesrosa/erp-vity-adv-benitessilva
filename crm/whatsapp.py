@@ -536,7 +536,14 @@ def processar_webhook(payload):
                 entrada = _registrar_entrada(message, nomes.get(message.get("from", ""), ""))
                 if entrada:
                     recebidas.append(entrada)
+    from .avisos import tratar_descadastro
+
     for entrada in recebidas:
+        try:
+            if tratar_descadastro(entrada.conversa, entrada):
+                continue  # respondeu SAIR aos avisos: já recebeu a confirmação, o bot não entra
+        except Exception:
+            logger.exception("Falha ao tratar o pedido de SAIR dos avisos (conversa %s).", entrada.conversa_id)
         try:
             responder_automaticamente(entrada.conversa, entrada)
         except Exception:  # o bot nunca deve impedir o registro da mensagem

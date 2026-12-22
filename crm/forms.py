@@ -2,10 +2,11 @@ import re
 
 from django import forms
 from django.core.exceptions import ImproperlyConfigured
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 from core.secure_storage import encrypt_text, validate_encryption_key
 
-from .models import Conta, WhatsAppConfiguration
+from .models import AvisosWhatsAppConfig, Conta, WhatsAppConfiguration
 from .whatsapp import normalizar_telefone
 
 TEXTAREA = {"class": "form-control", "rows": 3}
@@ -243,3 +244,55 @@ class ModeloForm(forms.Form):
 
     def lista_parametros(self):
         return [linha.strip() for linha in (self.cleaned_data.get("parametros") or "").splitlines() if linha.strip()]
+
+
+class AvisosWhatsAppConfigForm(forms.ModelForm):
+    """Liga os avisos e define limites que mantêm o envio com cara de conversa, não de disparo."""
+
+    LIMITES = {
+        "limite_diario": (1, 100),
+        "intervalo_segundos": (30, 600),
+        "hora_inicio": (6, 22),
+        "hora_fim": (7, 23),
+        "audiencia_dias": (1, 7),
+        "documento_dias": (1, 60),
+        "parcela_dias": (1, 15),
+    }
+
+    class Meta:
+        model = AvisosWhatsAppConfig
+        fields = (
+            "ativo", "revisar_antes", "limite_diario", "intervalo_segundos", "hora_inicio", "hora_fim",
+            "audiencia_ativo", "audiencia_dias", "audiencia_texto",
+            "andamento_ativo", "andamento_texto",
+            "documento_ativo", "documento_dias", "documento_texto",
+            "parcela_ativo", "parcela_dias", "parcela_texto",
+        )
+
+    def __init__(self, *args, **kwargs):
+        from .avisos import CAMPOS, PADROES
+
+        super().__init__(*args, **kwargs)
+        for nome, (minimo, maximo) in self.LIMITES.items():
+            self.fields[nome].min_value = minimo
+            self.fields[nome].max_value = maximo
+            self.fields[nome].validators += [
+                MinValueValidator(minimo), MaxValueValidator(maximo)
+            ]
+            self.fields[nome].widget.attrs.update({"class": "form-control", "min": minimo, "max": maximo})
+        for tipo, padrao in PADROES.items():
+            campo = self.fields[f"{tipo.value}_texto"]
+            campo.widget = forms.Textarea(attrs={"class": "form-control", "rows": 4, "placeholder": padrao})
+            campo.help_text = "Em branco usa o texto padrão (mostrado em cinza). Campos: " + ", ".join(
+                "{" + c + "}" for c in CAMPOS[tipo]
+            ) + ". O aviso para sair (SAIR) é acrescentado sempre."
+        for nome, campo in self.fields.items():
+            if isinstance(campo.widget, forms.CheckboxInput):
+                campo.widget.attrs["class"] = "form-checkbox"
+
+    def clean(self):
+        cleaned = super().clean()
+        inicio, fim = cleaned.get("hora_inicio"), cleaned.get("hora_fim")
+        if inicio is not None and fim is not None and fim <= inicio:
+            self.add_error("hora_fim", "O horário final precisa ser depois do inicial.")
+        return cleaned

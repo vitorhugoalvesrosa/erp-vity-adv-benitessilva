@@ -1,0 +1,6 @@
+[Unit]
+Description=Avisos pelo WhatsApp a cada 30 min, dias úteis das 8h às 19h (Brasília)
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08..19:00,30:00 America/Sao_Paulo
+[Install]
+WantedBy=timers.target

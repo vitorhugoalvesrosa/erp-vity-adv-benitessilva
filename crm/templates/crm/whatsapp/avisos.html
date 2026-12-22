@@ -1,0 +1,82 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Atendimento WhatsApp</p>
+            <h1>Avisos aos clientes</h1>
+            <p>Lembretes automáticos de audiências, documentos e parcelas para os clientes que autorizaram no cadastro. Saem aos poucos, em dias úteis e no horário configurado, e o cliente pode parar respondendo SAIR.</p>
+        </div>
+        <div class="page-heading-actions">
+            <a class="button button-secondary" href="{% url 'whatsapp-inbox' %}">Voltar ao atendimento</a>
+            {% if user.is_superuser %}<a class="button" href="{% url 'whatsapp-avisos-config' %}">Configurar avisos</a>{% endif %}
+        </div>
+    </header>
+
+    {% if not config.ativo %}
+        <p class="notice notice-warning">Os avisos estão desligados.{% if user.is_superuser %} Ligue em <a class="text-link" href="{% url 'whatsapp-avisos-config' %}">Configurar avisos</a>.{% endif %}</p>
+    {% elif not clientes_autorizados %}
+        <p class="notice notice-warning">Nenhum cliente autorizou receber avisos ainda. Marque “Aceita avisos pelo WhatsApp” no cadastro de quem concordou.</p>
+    {% else %}
+        <p class="notice">{{ clientes_autorizados }} cliente{{ clientes_autorizados|pluralize }} autorizado{{ clientes_autorizados|pluralize }} · até {{ config.limite_diario }} aviso{{ config.limite_diario|pluralize }} por dia, das {{ config.hora_inicio }}h às {{ config.hora_fim }}h em dias úteis{% if config.revisar_antes %} · cada aviso precisa ser aprovado aqui antes de sair{% endif %}.</p>
+    {% endif %}
+
+    <nav class="filter-chips avisos-abas" aria-label="Situação dos avisos">
+        {% for item in abas %}
+            <a class="chip{% if item.ativa %} is-active{% endif %}" href="?aba={{ item.chave }}"{% if item.ativa %} aria-current="true"{% endif %}>{{ item.rotulo }} ({{ item.total }})</a>
+        {% endfor %}
+    </nav>
+
+    <section class="panel">
+        {% if aba == "revisao" and avisos and pode_atender %}
+            <form method="post" class="form-actions">
+                {% csrf_token %}
+                <input type="hidden" name="aba" value="{{ aba }}">
+                <button class="button" type="submit" name="action" value="aprovar_todos">Aprovar todos sem editar</button>
+            </form>
+        {% endif %}
+
+        {% for aviso in avisos %}
+            <article class="aviso-item" id="aviso-{{ aviso.pk }}">
+                <header class="panel-header">
+                    <div>
+                        <h2>{{ aviso.conta.nome }}</h2>
+                        <p>{{ aviso.get_tipo_display }} · {{ aviso.conta.telefone }} · criado em {{ aviso.criado_em|date:"d/m/Y H:i" }}{% if aviso.enviado_em %} · enviado em {{ aviso.enviado_em|date:"d/m/Y H:i" }}{% endif %}{% if aviso.revisado_por %} · revisado por {{ aviso.revisado_por.get_username }}{% endif %}</p>
+                    </div>
+                    <span class="badge {% if aviso.status == 'enviado' %}badge-success{% elif aviso.status == 'erro' %}badge-danger{% elif aviso.status == 'cancelado' %}badge-neutral{% elif aviso.status == 'revisao' %}badge-warning{% else %}badge-info{% endif %}">{{ aviso.get_status_display }}</span>
+                </header>
+
+                {% if aviso.status == "revisao" and pode_atender %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="aba" value="{{ aba }}">
+                        <input type="hidden" name="aviso" value="{{ aviso.pk }}">
+                        <div class="form-field is-wide">
+                            <label for="texto-{{ aviso.pk }}">Mensagem (pode editar antes de aprovar)</label>
+                            <textarea class="form-control" id="texto-{{ aviso.pk }}" name="texto" rows="5" maxlength="4096">{{ aviso.texto }}</textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button class="button button-secondary" type="submit" name="action" value="cancelar">Não enviar</button>
+                            <button class="button" type="submit" name="action" value="aprovar">Aprovar</button>
+                        </div>
+                    </form>
+                {% else %}
+                    <p class="aviso-texto">{{ aviso.texto|linebreaksbr }}</p>
+                    {% if aviso.erro %}<p class="helptext">{{ aviso.erro }}</p>{% endif %}
+                    {% if pode_atender and aviso.status == "fila" or pode_atender and aviso.status == "erro" %}
+                        <form method="post" class="form-actions">
+                            {% csrf_token %}
+                            <input type="hidden" name="aba" value="{{ aba }}">
+                            <input type="hidden" name="aviso" value="{{ aviso.pk }}">
+                            <button class="button button-secondary" type="submit" name="action" value="cancelar">Cancelar</button>
+                            {% if aviso.status == "erro" %}<button class="button" type="submit" name="action" value="reenviar">Tentar de novo</button>{% endif %}
+                        </form>
+                    {% endif %}
+                    {% if aviso.conversa_id %}<a class="text-link" href="{% url 'whatsapp-conversa' pk=aviso.conversa_id %}">Ver conversa</a>{% endif %}
+                {% endif %}
+            </article>
+        {% empty %}
+            <p class="empty-state">Nenhum aviso aqui.</p>
+        {% endfor %}
+    </section>
+{% endblock %}

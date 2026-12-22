@@ -8,6 +8,7 @@
             <p>Tudo que chega no número do escritório aparece aqui. O bot faz o primeiro atendimento e a equipe assume quando precisar.</p>
         </div>
         <div class="page-heading-actions">
+            <a class="button button-secondary" href="{% url 'whatsapp-avisos' %}">Avisos aos clientes</a>
             {% if user.is_superuser %}<a class="button button-secondary" href="{% url 'whatsapp-settings' %}">Configurar</a>{% endif %}
             {% if pode_iniciar and pode_atender %}
                 <a class="button" href="{% url 'whatsapp-nova' %}"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg> Nova conversa</a>

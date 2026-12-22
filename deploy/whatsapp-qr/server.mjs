@@ -126,8 +126,17 @@ async function tratarConexao (atual, u) {
   }
 }
 
+// Contato que chega só com o LID: usa o telefone que o WhatsApp já informou antes, para a mensagem
+// cair na conversa certa do ERP.
+async function completarTelefone (key) {
+  if (!key?.remoteJid?.endsWith('@lid') || key.remoteJidAlt) return
+  const pn = await sock?.signalRepository.lidMapping.getPNForLID(key.remoteJid).catch(() => null)
+  if (pn) key.remoteJidAlt = jidLimpo(pn)
+}
+
 async function tratarEntrada (msg, tipoEvento = 'notify') {
   entrada.eventos += 1
+  await completarTelefone(msg?.key)
   const motivo = motivoParaIgnorar(msg)
   const convertido = motivo ? null : paraWebhook(msg)
   if (!convertido) {
@@ -253,7 +262,10 @@ async function enviar (pedido) {
         break
       } catch (erroAlt) { ultimoErro = erroAlt }
     }
-    if (!enviada) throw ultimoErro
+    if (!enviada) {
+      logger.error(ultimoErro)
+      throw new ErroHttp(502, 'O WhatsApp recusou o envio para este número. Tente de novo em alguns minutos; se continuar, peça para o cliente mandar a primeira mensagem.')
+    }
   }
   return { id: enviada?.key?.id || '', telefone: jid.endsWith('@s.whatsapp.net') ? somenteDigitos(jid) : telefone }
 }

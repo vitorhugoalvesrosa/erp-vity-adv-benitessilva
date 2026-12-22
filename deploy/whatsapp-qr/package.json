@@ -4,13 +4,15 @@
   "description": "Conexão do WhatsApp por QR code (aparelho conectado) para o ERP Vity ADV",
   "type": "module",
   "main": "server.mjs",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "7.2.4",
     "pg": "8.13.1",
     "pino": "9.5.0",
     "qrcode": "1.5.4"

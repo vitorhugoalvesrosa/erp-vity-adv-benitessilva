@@ -63,6 +63,13 @@ export async function estadoDaSessao (pool, sessao) {
             }
           }
           await Promise.all(tarefas)
+        },
+        // A Baileys 7 passa as sessões do telefone para o LID do contato. Nas sessões criadas pela
+        // versão 6 ela só descobre os aparelhos do contato listando os ids guardados.
+        listIds: async function * (tipo) {
+          const inicio = `${prefixo}${tipo}-`
+          const { rows } = await pool.query('select chave from wa_gateway_estado where starts_with(chave, $1)', [inicio])
+          for (const { chave } of rows) yield chave.slice(inicio.length)
         }
       }
     },

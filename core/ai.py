@@ -46,6 +46,9 @@ SERVER_FALLBACK_MODELS = {
     "claude-fable-5-1",
 }
 REQUEST_TIMEOUT = 60
+# No Gemini, o raciocínio do modelo sai do mesmo max_tokens da resposta. Sem esta folga, a
+# resposta pode ser cortada no meio (JSON inválido).
+GEMINI_THINKING_BUDGET = {"low": 2048, "medium": 8192, "high": 24576}
 
 SECURITY_PREAMBLE = (
     "Você trabalha dentro do ERP de um escritório de advocacia brasileiro. "
@@ -67,6 +70,10 @@ class AINotConfigured(AIError):
 
 class AIQuotaExceeded(AIError):
     pass
+
+
+class AIInvalidResponse(AIError):
+    """O modelo respondeu, mas fora do formato pedido. Vale tentar de novo."""
 
 
 @dataclass
@@ -146,28 +153,32 @@ def generate(
 
     full_system = f"{SECURITY_PREAMBLE}\n\n{system}".strip()
     messages = list(history or []) + [{"role": "user", "content": prompt}]
-    log = AIUsageLog(
-        user=user if getattr(user, "is_authenticated", False) else None,
-        feature=feature,
-        provider=config.provider,
-        model=config.model,
-    )
-    try:
-        result = _dispatch(
-            config.provider,
-            api_key,
-            config.model,
-            full_system,
-            messages,
-            json_schema=json_schema,
-            max_tokens=max_tokens,
-            effort=effort,
+    for tentativa in (1, 2):
+        log = AIUsageLog(
+            user=user if getattr(user, "is_authenticated", False) else None,
+            feature=feature,
+            provider=config.provider,
+            model=config.model,
         )
-    except AIError as exc:
-        log.success = False
-        log.error_message = str(exc)[:500]
-        log.save()
-        raise
+        try:
+            result = _dispatch(
+                config.provider,
+                api_key,
+                config.model,
+                full_system,
+                messages,
+                json_schema=json_schema,
+                max_tokens=max_tokens,
+                effort=effort,
+            )
+            break
+        except AIError as exc:
+            log.success = False
+            log.error_message = str(exc)[:500]
+            log.save()
+            # Resposta fora do formato costuma ser pontual: tenta mais uma vez.
+            if tentativa == 2 or not isinstance(exc, AIInvalidResponse):
+                raise
     log.input_tokens = result.input_tokens
     log.output_tokens = result.output_tokens
     log.model = result.model or config.model
@@ -284,6 +295,9 @@ def _call_openai_compatible(provider, api_key, model, system, messages, *, json_
     # Os modelos de raciocínio da OpenAI só aceitam max_completion_tokens.
     token_field = "max_completion_tokens" if provider == AIConfiguration.Provider.OPENAI else "max_tokens"
     payload[token_field] = max_tokens
+    if provider == AIConfiguration.Provider.GEMINI and effort in GEMINI_THINKING_BUDGET:
+        payload["reasoning_effort"] = effort
+        payload[token_field] = max_tokens + GEMINI_THINKING_BUDGET[effort]
     if json_schema:
         payload["response_format"] = {"type": "json_object"}
     data = _openai_request(f"{base_url}/chat/completions", api_key, payload=payload)
@@ -341,4 +355,4 @@ def _parse_json(text):
                 return json.loads(match.group(0))
             except json.JSONDecodeError:
                 pass
-    raise AIError("A IA não retornou uma resposta estruturada válida. Tente novamente.")
+    raise AIInvalidResponse("A IA não retornou uma resposta estruturada válida. Tente novamente.")

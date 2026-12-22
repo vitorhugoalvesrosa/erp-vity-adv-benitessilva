@@ -175,6 +175,24 @@ class AIGenerateTests(AIBaseTestCase):
         self.assertFalse(log.success)
         self.assertEqual(log.error_message, "Chave inválida")
 
+    def test_invalid_json_is_retried_once(self):
+        self.configure()
+        falha = ai.AIInvalidResponse("fora do formato")
+        with patch("core.ai._dispatch", side_effect=[falha, _result(data={"ok": True})]) as dispatch:
+            result = ai.generate(AIUsageLog.Feature.ASSISTANT, "1", json_schema={"type": "object"})
+        self.assertEqual(result.data, {"ok": True})
+        self.assertEqual(dispatch.call_count, 2)
+        self.assertEqual(AIUsageLog.objects.filter(success=False).count(), 1)
+        with patch("core.ai._dispatch", side_effect=falha) as dispatch, self.assertRaises(ai.AIError):
+            ai.generate(AIUsageLog.Feature.ASSISTANT, "1", json_schema={"type": "object"})
+        self.assertEqual(dispatch.call_count, 2)
+
+    def test_other_errors_are_not_retried(self):
+        self.configure()
+        with patch("core.ai._dispatch", side_effect=ai.AIError("HTTP 400")) as dispatch, self.assertRaises(ai.AIError):
+            ai.generate(AIUsageLog.Feature.ASSISTANT, "1")
+        self.assertEqual(dispatch.call_count, 1)
+
 
 class AIProviderTests(TestCase):
     def _anthropic_response(self, text='{"ok": true}', stop_reason="end_turn"):
@@ -222,12 +240,15 @@ class AIProviderTests(TestCase):
             self.assertEqual(url, "https://api.openai.com/v1/chat/completions")
             self.assertEqual(payload["max_completion_tokens"], 500)
             self.assertEqual(payload["response_format"], {"type": "json_object"})
+            self.assertNotIn("reasoning_effort", payload)
             self.assertEqual(result.data, {"ok": True})
 
             ai._call_openai_compatible("gemini", "k", "gemini-2.5-flash", "sys", [], json_schema=None, max_tokens=500, effort="low")
             url, payload = request.call_args.args[0], request.call_args.kwargs["payload"]
             self.assertTrue(url.startswith("https://generativelanguage.googleapis.com/v1beta/openai/"))
-            self.assertEqual(payload["max_tokens"], 500)
+            # O raciocínio do Gemini conta no mesmo limite: vai com folga além da resposta.
+            self.assertEqual(payload["reasoning_effort"], "low")
+            self.assertEqual(payload["max_tokens"], 500 + ai.GEMINI_THINKING_BUDGET["low"])
 
     def test_test_connection_reports_invalid_key(self):
         client = MagicMock()

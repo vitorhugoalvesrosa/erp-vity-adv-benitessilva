@@ -42,6 +42,7 @@ test('contato com LID usa o telefone real quando o WhatsApp informa', () => {
     remetente({ remoteJid: '1234567@lid', senderPn: '5521988887777@s.whatsapp.net' }),
     { telefone: '5521988887777', jid: '5521988887777@s.whatsapp.net', lid: '1234567@lid' }
   )
+  assert.equal(remetente({ remoteJid: '1234567@lid', remoteJidAlt: '5521988887777@s.whatsapp.net' }).telefone, '5521988887777')
   assert.deepEqual(remetente({ remoteJid: '1234567@lid' }), { telefone: '1234567', jid: '1234567@lid' })
 })
 

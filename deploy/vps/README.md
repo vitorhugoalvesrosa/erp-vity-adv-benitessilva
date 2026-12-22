@@ -40,9 +40,8 @@ Deploy à mão: `ssh erp@IP 'bash /srv/erp/app/deploy/vps/deploy.sh'`
    - `VPS_HOST`: IP da VPS
    - `VPS_SSH_KEY`: conteúdo do arquivo `deploy_key` (a chave privada)
    - `VPS_KNOWN_HOSTS`: saída de `ssh-keyscan IP`
-5. Apague o secret `RENDER_DEPLOY_HOOK_URL` e o `ROTINA_TOKEN` do GitHub (a rotina agora roda na VPS).
-6. Para o deploy reiniciar o WhatsApp sozinho, acrescente `/bin/systemctl restart erp-whatsapp` à
-   linha do `erp` em `/etc/sudoers.d/erp-deploy` (use `visudo -f /etc/sudoers.d/erp-deploy`).
+5. O `erp` precisa poder reiniciar o WhatsApp: a linha em `/etc/sudoers.d/erp-deploy` inclui
+   `/bin/systemctl restart erp-whatsapp` (o `01-preparar-servidor.sh` já cria assim).
 
 Sem os secrets, o job de deploy só avisa e não publica nada.
 
@@ -50,10 +49,11 @@ Sem os secrets, o job de deploy só avisa e não publica nada.
 1. Como root: `bash 01-preparar-servidor.sh "SUA_CHAVE_SSH_PUBLICA"`.
    Em outro terminal, confirme `ssh root@IP` e `ssh erp@IP` com chave. Só então: `bash 02-endurecer-ssh.sh`
    (desliga a senha no SSH; o root continua entrando só com chave; desfaz sozinho em 3 min se não confirmado).
-2. Como erp: crie `/srv/erp/.env` a partir de `env.producao.exemplo` (valores do Render;
-   `CONFIG_ENCRYPTION_KEY` tem que ser a mesma). `chmod 600 /srv/erp/.env`.
+2. Como erp: crie `/srv/erp/.env` a partir de `env.producao.exemplo` (copie os valores do `.env`
+   do servidor atual; `CONFIG_ENCRYPTION_KEY` tem que ser a mesma). `chmod 600 /srv/erp/.env`.
 3. Como erp: `bash 03-instalar-app.sh`
-4. Como erp: `NEON_URL='...' bash /srv/erp/app/deploy/vps/migrar-banco.sh`
+4. Postgres 18, como root: `bash /srv/erp/app/deploy/vps/05-postgres-18.sh`. Depois, como erp, restaure
+   o último backup: `set -a; . /srv/erp/.env; set +a; pg_restore --no-owner -d "$DATABASE_URL" ARQUIVO.dump`
 5. Como erp: `bash /srv/erp/app/deploy/vps/deploy.sh` (collectstatic) — o restart falha até o passo 6.
 6. Como root: `bash /srv/erp/app/deploy/vps/04-servicos.sh novo.erp-vity-adv.benitessilva.com`
    e, com o DNS apontado: `certbot --nginx -d novo.erp-vity-adv.benitessilva.com`

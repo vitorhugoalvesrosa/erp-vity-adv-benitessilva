@@ -272,12 +272,12 @@ Toda mudança passa primeiro pelo **ERP VITY ADV - DEV** e só depois chega aos 
 
 | Ambiente | Branch | Servidor | Banco | Deploy |
 | --- | --- | --- | --- | --- |
-| DEV | `dev` | Render: `erp-vity-adv-dev` (https://erp-vity-adv-dev.onrender.com) | branch `dev` do Neon (projeto `erp-vity-adv`) | automático: o Render publica quando os testes do GitHub passam |
+| DEV | `dev` | ambiente próprio, no repositório `erp-vity-adv-dev` | banco próprio do DEV | pelo repositório `erp-vity-adv-dev` |
 | Produção | `main` | VPS da Contabo (https://erp-vity-adv.benitessilva.com) | PostgreSQL 18 na própria VPS | push na `main`, depois dos testes: o GitHub Actions roda `deploy/vps/deploy.sh` por SSH |
 
 Fluxo: crie a mudança numa branch e abra o PR para a `dev`; com os testes passando, faça o merge e confira no DEV. Aprovada, abra o PR `dev` → `main`; o merge publica na produção para todos os escritórios.
 
-Histórico do banco de produção: até 29/11/2026 no PostgreSQL gratuito do Render, depois na branch `production` do Neon e, desde 22/12/2026, no PostgreSQL da VPS da Contabo (migrado com `deploy/vps/migrar-banco.sh`). O DEV continua na branch `dev` do Neon.
+Desde 22/12/2026 o banco de produção fica no PostgreSQL da VPS da Contabo.
 
 O DEV usa `ERP_AMBIENTE=dev`, que mostra a faixa “AMBIENTE DEV” em todas as telas e o prefixo [DEV] no título, manda os e-mails para o log em vez de enviá-los e bloqueia o envio pelo WhatsApp (libere com `ERP_DEV_PERMITIR_ENVIOS=true`, de preferência com credenciais de teste). Use uma `CONFIG_ENCRYPTION_KEY` diferente da produção: assim as senhas e tokens copiados do banco de produção não funcionam no DEV.
 

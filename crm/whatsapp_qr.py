@@ -9,7 +9,7 @@ import json
 import urllib.request
 from urllib.error import HTTPError, URLError
 
-REQUEST_TIMEOUT = 60  # o serviço gratuito pode levar alguns segundos para responder após acordar
+REQUEST_TIMEOUT = 60  # o serviço pode levar alguns segundos para responder logo após reiniciar
 STATUS_TEXTO = {
     "conectado": "Conectado",
     "aguardando_qr": "Aguardando leitura do QR code",

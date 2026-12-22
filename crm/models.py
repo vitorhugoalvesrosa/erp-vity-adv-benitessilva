@@ -390,7 +390,7 @@ class WhatsAppConfiguration(models.Model):
     gateway_url = models.URLField(
         "Endereço do serviço de QR code",
         blank=True,
-        help_text="Ex.: https://whatsapp-qr-xxxx.onrender.com (o serviço da pasta deploy/whatsapp-qr).",
+        help_text="Ex.: https://erp-vity-adv.benitessilva.com/wa-gateway (o serviço da pasta deploy/whatsapp-qr).",
     )
     gateway_token_encrypted = models.BinaryField(editable=False, default=bytes)
     gateway_token_hint = models.CharField(max_length=8, blank=True, editable=False)

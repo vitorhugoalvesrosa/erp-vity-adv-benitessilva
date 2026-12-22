@@ -9,8 +9,7 @@
 //   GATEWAY_TOKEN    senha compartilhada com o ERP (Administração → WhatsApp)
 //   ERP_WEBHOOK_URL  endereço do ERP que recebe as mensagens (mostrado na tela do ERP)
 //   SESSAO           nome da sessão (padrão: principal)
-//   MANTER_ACORDADO  1 (padrão) = chama o próprio endereço a cada 10 min para o Render gratuito
-//                    não "dormir" e derrubar a conexão
+//   PORT             porta (padrão: 3000)
 import http from 'node:http'
 import crypto from 'node:crypto'
 import QRCode from 'qrcode'
@@ -170,7 +169,7 @@ async function processarFila () {
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
           body: item.payload,
           redirect: 'manual', // seguir um redirecionamento trocaria o POST por GET
-          signal: AbortSignal.timeout(90_000) // o Render gratuito leva até ~1 min para acordar o ERP
+          signal: AbortSignal.timeout(90_000) // folga para o ERP responder durante um deploy
         })
         if (resposta.status >= 300 && resposta.status < 400) {
           entrega.ultimoErro = `O ERP redirecionou para ${resposta.headers.get('location') || 'outro endereço'}: corrija o ERP_WEBHOOK_URL para esse endereço (com a barra / no final).`
@@ -358,7 +357,7 @@ const servidor = http.createServer(async (req, res) => {
   } catch (erro) {
     const status = erro instanceof ErroHttp ? erro.status : 500
     if (status === 500) logger.error(erro)
-    responder(res, status, { erro: status === 500 ? 'Erro no serviço do WhatsApp. Veja o log no Render.' : erro.message })
+    responder(res, status, { erro: status === 500 ? 'Erro no serviço do WhatsApp. Veja o log: journalctl -u erp-whatsapp' : erro.message })
   }
 })
 
@@ -368,10 +367,6 @@ async function iniciar () {
   const sessaoSalva = await estadoDaSessao(pool, SESSAO)
   if (sessaoSalva.temSessao) await conectar() // reinício do servidor: reconecta sem novo QR code
   setInterval(() => processarFila().catch((e) => logger.error(e)), 30_000)
-  const externo = (process.env.RENDER_EXTERNAL_URL || '').trim()
-  if (externo && process.env.MANTER_ACORDADO !== '0') {
-    setInterval(() => fetch(`${externo}/saude`).catch(() => {}), 10 * 60 * 1000)
-  }
 }
 
 for (const sinal of ['SIGTERM', 'SIGINT']) {

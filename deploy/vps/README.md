@@ -48,7 +48,8 @@ Sem os secrets, o job de deploy só avisa e não publica nada.
 
 ## Instalação (uma vez)
 1. Como root: `bash 01-preparar-servidor.sh "SUA_CHAVE_SSH_PUBLICA"`.
-   Em outro terminal, confirme `ssh erp@IP`. Só então: `bash 02-endurecer-ssh.sh`.
+   Em outro terminal, confirme `ssh root@IP` e `ssh erp@IP` com chave. Só então: `bash 02-endurecer-ssh.sh`
+   (desliga a senha no SSH; o root continua entrando só com chave; desfaz sozinho em 3 min se não confirmado).
 2. Como erp: crie `/srv/erp/.env` a partir de `env.producao.exemplo` (valores do Render;
    `CONFIG_ENCRYPTION_KEY` tem que ser a mesma). `chmod 600 /srv/erp/.env`.
 3. Como erp: `bash 03-instalar-app.sh`
@@ -71,3 +72,10 @@ Sem os secrets, o job de deploy só avisa e não publica nada.
 ## DJEN e DataJud
 A VPS fica nos EUA e as APIs do CNJ só respondem a acessos do Brasil: o ponto de acesso
 `deploy/djen-proxy` (Vercel, São Paulo) continua necessário (`DJEN_BASE_URL` e `DJEN_PROXY_TOKEN`).
+
+## Acesso SSH
+- Só com chave (senha desligada em `/etc/ssh/sshd_config.d/01-erp.conf`). O `root` entra com chave;
+  o `erp` também, mas não tem senha e só pode rodar os `systemctl` liberados no sudoers.
+- Chaves autorizadas: `/root/.ssh/authorized_keys` e `/home/erp/.ssh/authorized_keys`
+  (a do GitHub Actions tem o comentário `github-actions-deploy-erp`).
+- Emergência (chave perdida): console VNC no painel da Contabo, com a senha do root.

@@ -1,0 +1,7 @@
+[Unit]
+Description=ERP - atualizar publicações do DJEN
+[Service]
+Type=oneshot
+User=erp
+EnvironmentFile=/srv/erp/.env
+ExecStart=/bin/sh -c 'curl -fsS --max-time 240 -X POST -H "Authorization: Bearer $ROTINA_TOKEN" -H "Host: $ERP_DOMINIO" -H "X-Forwarded-Proto: https" http://127.0.0.1:8000/rotinas/publicacoes/'

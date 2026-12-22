@@ -1,0 +1,12 @@
+[Unit]
+Description=ERP - WhatsApp por QR code
+After=network.target postgresql.service
+[Service]
+User=erp
+WorkingDirectory=/srv/erp/app/deploy/whatsapp-qr
+EnvironmentFile=/srv/erp/whatsapp.env
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

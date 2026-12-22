@@ -90,7 +90,7 @@ ANEXO_TAMANHO_MAXIMO = 10 * 1024 * 1024  # 10 MB por arquivo
 
 
 class AnexoCliente(models.Model):
-    """Arquivo do cliente (RG, comprovante, contrato assinado…). Guardado no banco: o disco do Render é apagado a cada deploy."""
+    """Arquivo do cliente (RG, comprovante, contrato assinado…). Guardado no banco: assim entra no backup junto com o resto dos dados."""
 
     class Categoria(models.TextChoices):
         IDENTIDADE = "identidade", "Documento de identidade (RG/CNH)"

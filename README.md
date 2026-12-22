@@ -40,7 +40,7 @@ O menu lateral pode ser recolhido e reaberto e lembra a preferência no navegado
 
 `create_erp_users` solicita senhas sem exibi-las, valida cada senha e cria ou atualiza as contas `admin`, `gerente` e `operador`. Use senhas fortes e exclusivas; elas não devem ser incluídas no repositório ou na documentação.
 
-No plano Free do Render, o comando interativo não pode ser executado pelo Shell. Para criar as contas sem atualizar o plano, configure temporariamente `ERP_BOOTSTRAP_ADMIN_PASSWORD`, `ERP_BOOTSTRAP_GERENTE_PASSWORD` e `ERP_BOOTSTRAP_OPERADOR_PASSWORD` nas variáveis do serviço. O deploy executa o bootstrap uma única vez após as migrations; quando o deploy concluir, remova essas três variáveis. A conclusão fica registrada no banco e reinícios seguintes não redefinem as senhas.
+Na VPS, o comando interativo pode ser rodado direto: `ssh erp@IP`, `cd /srv/erp/app`, `set -a; . /srv/erp/.env; set +a` e `/srv/erp/venv/bin/python manage.py create_erp_users`. Como alternativa sem terminal, configure temporariamente `ERP_BOOTSTRAP_ADMIN_PASSWORD`, `ERP_BOOTSTRAP_GERENTE_PASSWORD` e `ERP_BOOTSTRAP_OPERADOR_PASSWORD` em `/srv/erp/.env` e reinicie o serviço (`sudo systemctl restart erp`). O deploy executa o bootstrap uma única vez após as migrations; quando o deploy concluir, remova essas três variáveis. A conclusão fica registrada no banco e reinícios seguintes não redefinem as senhas.
 
 Se precisar redefinir a senha de `admin` depois do bootstrap, configure `ERP_BOOTSTRAP_ADMIN_PASSWORD` com a nova senha e `ERP_ADMIN_PASSWORD_RESET_TOKEN` com um token aleatório de pelo menos 32 caracteres. Após o deploy concluir, remova as duas variáveis. O token é registrado como usado e não redefinirá a senha novamente em reinícios.
 
@@ -48,7 +48,7 @@ Se precisar redefinir a senha de `admin` depois do bootstrap, configure `ERP_BOO
 
 Um superusuário pode cadastrar SMTP autenticado em **Administração → Empresa e integrações**. A senha é criptografada no banco e a conexão pode ser testada no Django Admin. Se não houver configuração salva, o sistema aceita as variáveis `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` e `DEFAULT_FROM_EMAIL`. Para Gmail ou Outlook, use uma senha de aplicativo quando exigida pelo provedor; nunca coloque credenciais no repositório. Use `EMAIL_USE_TLS=True` na porta 587 ou `EMAIL_USE_SSL=True` na porta 465, sem ativar as duas opções ao mesmo tempo.
 
-Antes de salvar senhas SMTP ou certificado A1, configure `CONFIG_ENCRYPTION_KEY` como segredo no Render e no `.env` local. Gere uma chave com `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. A chave não é armazenada no banco nem no repositório; guarde-a em local seguro e não a troque sem recriptografar os dados. O certificado `.pfx`/`.p12` e sua senha são validados e criptografados no banco, sem publicação em `/media/`.
+Antes de salvar senhas SMTP ou certificado A1, configure `CONFIG_ENCRYPTION_KEY` em `/srv/erp/.env` na VPS e no `.env` local. Gere uma chave com `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. A chave não é armazenada no banco nem no repositório; guarde-a em local seguro e não a troque sem recriptografar os dados. O certificado `.pfx`/`.p12` e sua senha são validados e criptografados no banco, sem publicação em `/media/`.
 
 O link **Esqueci minha senha** na tela de login envia um link de uso único para o endereço cadastrado no usuário. Administradores e gerentes também podem enviar comunicados aos usuários ativos com e-mail cadastrado pelo módulo **E-mails** no menu lateral. Cadastre e mantenha os endereços em Usuários no Django Admin.
 
@@ -192,7 +192,7 @@ A **vity.IA**, chatbot no canto inferior direito de todas as telas, responde as 
 - **Agenda** (`/agenda/`): audiências, prazos e tarefas por dia, semana ou mês, com filtro por tipo e “Só os meus”.
 - **Consultas salvas do DJEN**: a busca por OAB guarda a íntegra de cada publicação; o número do processo abre a consulta dentro do ERP (`/app/djen/encontrados/`). Outros advogados citados nas mesmas publicações ficam listados; os já cadastrados como parceiros/associados são vinculados ao processo automaticamente.
 - **Comissões de parceiros** (`/app/comissoes/`): percentual sobre a venda, pago só na entrada, entrada + parcelas ou a partir da primeira parcela. Ao marcar a parcela do cliente como paga, o ERP cria a conta a pagar da comissão (categoria Correspondentes e parceiros) com os dados bancários do parceiro; se a parcela voltar para em aberto, a comissão não paga é cancelada.
-- **Documentos dos clientes**: em Clientes → Documentos e anexos, até 10 MB por arquivo, guardados no banco (o disco do Render é apagado a cada deploy). Cada anexo tem tipo (RG/CNH, CPF/CNPJ, comprovante de residência, procuração, contrato de honorários etc., detectado pelo nome se não for escolhido), processo vinculado e validade. A página do cliente mostra o checklist dos documentos essenciais de PF/PJ e marca os vencidos ou a vencer em 30 dias. A central em **Jurídico → Documentos** (`/app/documentos/`) busca em todos os clientes e filtra por tipo e validade; a ficha do processo lista os documentos ligados a ele.
+- **Documentos dos clientes**: em Clientes → Documentos e anexos, até 10 MB por arquivo, guardados no banco (assim entram no backup junto com o resto dos dados). Cada anexo tem tipo (RG/CNH, CPF/CNPJ, comprovante de residência, procuração, contrato de honorários etc., detectado pelo nome se não for escolhido), processo vinculado e validade. A página do cliente mostra o checklist dos documentos essenciais de PF/PJ e marca os vencidos ou a vencer em 30 dias. A central em **Jurídico → Documentos** (`/app/documentos/`) busca em todos os clientes e filtra por tipo e validade; a ficha do processo lista os documentos ligados a ele.
 - **Importar clientes** (Clientes → Importar planilha, `/app/contas/importar/`): baixe a planilha modelo, preencha e envie (.xlsx ou .csv). O sistema mostra na tela o que será criado, o que já existe (pelo CPF/CNPJ) e as linhas com erro antes de gravar; opcionalmente atualiza os já cadastrados (só os campos preenchidos) e completa o endereço pelo CEP.
 - **CEP**: nos cadastros de cliente e da empresa, ao digitar o CEP o endereço é preenchido pela base nacional (ViaCEP, com a BrasilAPI de reserva), consultada pelo servidor em `/cep/<cep>/` com cache.
 - **Relatórios**: toda listagem e as telas de agenda, peças, assinaturas, processos do DJEN, contas a pagar, cobranças e documentos têm os botões **Relatório → Excel / PDF**, gerados com a mesma busca e os mesmos filtros da tela (na agenda, o período e os tipos escolhidos), totais dos valores e o logo da empresa. A ficha do processo tem **Ficha em PDF**: dados do processo, movimentações, prazos, audiências, tarefas, publicações, documentos, honorários, despesas e horas, conforme as permissões de quem gera.
@@ -237,7 +237,7 @@ Tabela em Financeiro → Taxas do cartão (padrão: 1x 3,99%, 2x 5,99%, 3x 6,99%
 
 ### DataJud e DJEN fora do Brasil
 
-As APIs do CNJ não respondem a servidores de fora do país (o Render fica nos EUA). O ponto de acesso em `deploy/djen-proxy` (Vercel, região São Paulo) atende o DJEN (`/api/comunicacao`) e o DataJud (`/api/datajud`). `python manage.py sincronizar_datajud` atualiza os processos ativos.
+As APIs do CNJ não respondem a servidores de fora do país (a VPS da produção fica nos EUA). O ponto de acesso em `deploy/djen-proxy` (Vercel, região São Paulo) atende o DJEN (`/api/comunicacao`) e o DataJud (`/api/datajud`). `python manage.py sincronizar_datajud` atualiza os processos ativos.
 
 ### Jurisprudência
 
@@ -270,21 +270,21 @@ Os recursos judiciais estão disponíveis em `/api/juridico/audiencias/` e `/api
 
 Toda mudança passa primeiro pelo **ERP VITY ADV - DEV** e só depois chega aos escritórios.
 
-| Ambiente | Branch | Serviço no Render | Banco | Deploy |
+| Ambiente | Branch | Servidor | Banco | Deploy |
 | --- | --- | --- | --- | --- |
-| DEV | `dev` | `erp-vity-adv-dev` (https://erp-vity-adv-dev.onrender.com) | branch `dev` do Neon (projeto `erp-vity-adv`) | automático: o Render publica quando os testes do GitHub passam |
-| Produção | `main` | `erp-vity-adv` | branch `production` do Neon (projeto `erp-vity-adv`), conexão direta | push na `main`, depois dos testes (secret `RENDER_DEPLOY_HOOK_URL`) |
+| DEV | `dev` | Render: `erp-vity-adv-dev` (https://erp-vity-adv-dev.onrender.com) | branch `dev` do Neon (projeto `erp-vity-adv`) | automático: o Render publica quando os testes do GitHub passam |
+| Produção | `main` | VPS da Contabo (https://erp-vity-adv.benitessilva.com) | PostgreSQL 18 na própria VPS | push na `main`, depois dos testes: o GitHub Actions roda `deploy/vps/deploy.sh` por SSH |
 
 Fluxo: crie a mudança numa branch e abra o PR para a `dev`; com os testes passando, faça o merge e confira no DEV. Aprovada, abra o PR `dev` → `main`; o merge publica na produção para todos os escritórios.
 
-Os bancos ficam no Neon (projeto `erp-vity-adv`): a produção na branch `production` e o DEV na branch `dev`. Os serviços `erp-vity` e `erp-vity-cbvo`, de outro repositório, também usam a branch `production`. Em 29/11/2026 o banco saiu do PostgreSQL gratuito do Render (`erp-vity-db-cbvo`), que expira em 11/12/2026 e fica só como cópia de segurança até lá.
+Histórico do banco de produção: até 29/11/2026 no PostgreSQL gratuito do Render, depois na branch `production` do Neon e, desde 22/12/2026, no PostgreSQL da VPS da Contabo (migrado com `deploy/vps/migrar-banco.sh`). O DEV continua na branch `dev` do Neon.
 
 O DEV usa `ERP_AMBIENTE=dev`, que mostra a faixa “AMBIENTE DEV” em todas as telas e o prefixo [DEV] no título, manda os e-mails para o log em vez de enviá-los e bloqueia o envio pelo WhatsApp (libere com `ERP_DEV_PERMITIR_ENVIOS=true`, de preferência com credenciais de teste). Use uma `CONFIG_ENCRYPTION_KEY` diferente da produção: assim as senhas e tokens copiados do banco de produção não funcionam no DEV.
 
-## Deploy no Render
+## Deploy na VPS (produção)
 
-Nos serviços do Render, o Start Command é sempre `bash start.sh`. O script fica no repositório, então mudanças na inicialização (como o `preparar_escritorios` do modo multiescritório) chegam pelo código, sem editar o painel. O build continua `pip install -r requirements.txt && python manage.py collectstatic --no-input`.
+A produção roda numa VPS da Contabo (Ubuntu 24.04): Gunicorn no serviço systemd `erp`, Nginx com HTTPS do Let's Encrypt, PostgreSQL 18 local, WhatsApp por QR no serviço `erp-whatsapp`, e timers para a rotina de publicações e o backup diário. Instalação, operação e restauração de backup estão em [`deploy/vps/README.md`](deploy/vps/README.md).
 
-O arquivo `render.yaml` configura o Web Service Python. No Render, configure `DATABASE_URL` com a connection string pooled do branch do Neon (`Connect` → `Pooled connection`) como variável secreta do serviço; não a salve no repositório nem em arquivos versionados. O Django exige SSL em produção e desativa server-side cursors para compatibilidade com o pooler. O serviço instala `requirements.txt`, coleta os arquivos estáticos com WhiteNoise, executa as migrations, atualiza os grupos de acesso e tenta o bootstrap único das contas ao iniciar, e então inicia o Gunicorn.
+A cada push na `main`, depois dos testes, o GitHub Actions entra na VPS por SSH (usuário `erp`) e roda `deploy/vps/deploy.sh`: backup do banco, `git pull`, dependências, `collectstatic` e reinício do serviço, que aplica as migrations, atualiza os grupos de acesso e tenta o bootstrap único das contas antes de subir o Gunicorn.
 
-O Render gera `SECRET_KEY`. A configuração define `DEBUG=False` e redirecionamento HTTPS. O host externo é permitido via `RENDER_EXTERNAL_HOSTNAME`. Após conectar o repositório no Render, cada deploy executa `migrate` no banco Neon antes de iniciar o serviço. Não publique arquivos `.env` ou credenciais; mantenha as variáveis secretas na configuração do ambiente do Render.
+As variáveis ficam em `/srv/erp/.env` (modelo em `deploy/vps/env.producao.exemplo`). Não publique arquivos `.env` ou credenciais.

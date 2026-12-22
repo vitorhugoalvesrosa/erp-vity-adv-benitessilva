@@ -1,6 +1,6 @@
-"""Rotinas chamadas por um agendador externo (GitHub Actions), sem usuário logado.
+"""Rotinas chamadas por um agendador, sem usuário logado.
 
-O plano gratuito do Render não tem cron: o GitHub Actions chama estes endereços nos horários
+Na VPS, o timer erp-publicacoes (deploy/vps/) chama estes endereços nos horários
 combinados, com o token de ROTINA_TOKEN no cabeçalho Authorization.
 """
 

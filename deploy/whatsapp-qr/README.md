@@ -17,37 +17,33 @@ conexão e pode voltar para a API oficial quando quiser.
 - A sessão do WhatsApp fica guardada no banco (tabelas `wa_gateway_*`). Quem tem acesso ao banco
   consegue usar o número: mantenha o acesso restrito.
 
-## Publicar no Render (plano gratuito)
+## Publicar na VPS (produção)
 
-1. **New → Web Service** e escolha este repositório.
-   - **Root Directory**: `deploy/whatsapp-qr`
-   - **Runtime**: Node · **Build Command**: `npm ci` · **Start Command**: `npm start`
-   - **Instance type**: Free
-   - **Auto-Deploy**: desligado. A publicação é manual, como nos outros serviços.
-2. Em **Environment**, crie as variáveis:
-   - `DATABASE_URL`: um Postgres para guardar a sessão. Pode ser o mesmo banco do ERP, já que as
-     tabelas do serviço começam com `wa_gateway_`. **Use o banco do DEV para o serviço do DEV e o
-     da produção para o da produção.** Nunca cruze os dois.
+Na produção, o serviço roda na mesma VPS do ERP como `erp-whatsapp.service`, na porta 3000, e o
+Nginx o publica em `https://<domínio do ERP>/wa-gateway/`. Instalação, como root:
+`bash /srv/erp/app/deploy/vps/06-whatsapp.sh` (veja `deploy/vps/README.md`).
+
+1. Em `/srv/erp/whatsapp.env`:
+   - `DATABASE_URL`: o Postgres onde a sessão fica guardada. Pode ser o mesmo banco do ERP, já que
+     as tabelas do serviço começam com `wa_gateway_`. **Use o banco do DEV para o serviço do DEV e
+     o da produção para o da produção.** Nunca cruze os dois.
    - `GATEWAY_TOKEN`: uma senha longa e aleatória (24 caracteres ou mais). A tela do ERP sugere uma.
    - `ERP_WEBHOOK_URL`: o endereço mostrado na tela do ERP. Ele termina em `/api/crm/whatsapp/qrcode/webhook/`.
-3. Clique em **Deploy**. Copie o endereço do serviço, por exemplo `https://whatsapp-qr-xxxx.onrender.com`.
-4. No ERP, em **Administração → WhatsApp**, escolha **Celular conectado por QR code**, informe o
-   endereço e a mesma senha e salve.
-5. Clique em **Gerar QR code**. No celular, abra **WhatsApp → Aparelhos conectados → Conectar um
+2. `systemctl restart erp-whatsapp`.
+3. No ERP, em **Administração → WhatsApp**, escolha **Celular conectado por QR code**, informe o
+   endereço `https://<domínio do ERP>/wa-gateway` e a mesma senha e salve.
+4. Clique em **Gerar QR code**. No celular, abra **WhatsApp → Aparelhos conectados → Conectar um
    aparelho** e leia o código. Em alguns segundos aparece "Conectado".
 
-## Como fica no ar no plano gratuito
+O deploy (`deploy/vps/deploy.sh`) reinstala as dependências e reinicia o serviço quando esta pasta muda.
 
-- **Sem perder a conexão nos reinícios**: a sessão fica no Postgres, então, quando o Render
-  reinicia o serviço, ele reconecta sozinho, sem novo QR code.
-- **Sem "dormir"**: o Render gratuito desliga serviços sem visitas por 15 minutos. O serviço chama o
-  próprio endereço a cada 10 minutos para continuar acordado (`MANTER_ACORDADO=0` desliga isso).
-- **Horas grátis**: o Render dá **750 horas por mês por conta**, somando todos os serviços gratuitos.
-  Este serviço ligado o mês inteiro gasta cerca de 720. O que sobra pode não bastar para outros
-  serviços gratuitos que fiquem muito tempo ligados, como o ERP do DEV. Se as horas acabarem, o
-  Render suspende os serviços gratuitos até o mês seguinte. Fique de olho em
-  **Billing → Free usage**.
-- **Fila de entrega**: se o ERP estiver fora do ar ou "acordando", as mensagens ficam na tabela
+## Como fica no ar
+
+- **Sem perder a conexão nos reinícios**: a sessão fica no Postgres, então, quando o serviço
+  reinicia, ele reconecta sozinho, sem novo QR code.
+- **Um serviço por sessão**: dois serviços usando a mesma sessão (por exemplo, um antigo no Render e
+  o da VPS) derrubam a conexão um do outro. Mantenha só um ligado.
+- **Fila de entrega**: se o ERP estiver fora do ar ou reiniciando (num deploy, por exemplo), as mensagens ficam na tabela
   `wa_gateway_fila` e são reenviadas a cada 30 segundos, na ordem.
 - O celular pode ficar desligado por alguns dias. Se passar umas duas semanas sem abrir o WhatsApp
   nele, o próprio WhatsApp desconecta os aparelhos conectados, e aí é preciso ler o QR de novo.

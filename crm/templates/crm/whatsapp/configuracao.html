@@ -90,7 +90,7 @@
     {% if not config or not config.por_qrcode or not config.has_gateway_token %}
         <div class="notice notice-info wa-qr-aviso" data-secao="qrcode" role="note">
             <strong>O QR code aparece depois de salvar.</strong>
-            Preencha abaixo o <strong>endereço do serviço</strong> (o link do serviço do QR code no Render, ex.: <code>https://whatsapp-qr-xxxx.onrender.com</code>) e a <strong>senha</strong> (a mesma do <code>GATEWAY_TOKEN</code> desse serviço) e clique em <strong>Salvar e gerar QR code</strong>.
+            Preencha abaixo o <strong>endereço do serviço</strong> (na VPS: <code>https://erp-vity-adv.benitessilva.com/wa-gateway</code>) e a <strong>senha</strong> (a mesma do <code>GATEWAY_TOKEN</code> desse serviço) e clique em <strong>Salvar e gerar QR code</strong>.
         </div>
     {% endif %}
 
@@ -215,9 +215,9 @@
             <section class="panel ai-help-card" data-secao="qrcode">
                 <h2>Como colocar o QR code no ar</h2>
                 <ol class="wa-steps">
-                    <li>No Render, crie um <strong>Web Service</strong> deste repositório com <em>Root Directory</em> <code>deploy/whatsapp-qr</code>, <em>Build</em> <code>npm ci</code> e <em>Start</em> <code>npm start</code> (plano gratuito).</li>
-                    <li>Em <em>Environment</em>, crie <code>DATABASE_URL</code> (o mesmo banco deste ERP serve), <code>GATEWAY_TOKEN</code> (a senha sugerida ao lado) e <code>ERP_WEBHOOK_URL</code> (o endereço ao lado).</li>
-                    <li>Copie o endereço do serviço (ex.: <code>https://whatsapp-qr-xxxx.onrender.com</code>) e salve aqui com a mesma senha.</li>
+                    <li>Na VPS, como root, rode <code>bash /srv/erp/app/deploy/vps/06-whatsapp.sh</code> (serviço <code>erp-whatsapp</code>).</li>
+                    <li>Em <code>/srv/erp/whatsapp.env</code>, preencha <code>GATEWAY_TOKEN</code> (a senha sugerida ao lado) e confira <code>ERP_WEBHOOK_URL</code> (o endereço ao lado). Depois: <code>systemctl restart erp-whatsapp</code>.</li>
+                    <li>Salve aqui o endereço <code>https://&lt;domínio do ERP&gt;/wa-gateway</code> com a mesma senha.</li>
                     <li>Clique em <strong>Gerar QR code</strong> e leia com o celular do número dedicado.</li>
                 </ol>
                 <p class="helptext">Passo a passo completo em <code>deploy/whatsapp-qr/README.md</code>. Use um número só para o sistema: o WhatsApp pode bloquear números conectados por serviços que não são o aplicativo oficial.</p>

@@ -22,7 +22,7 @@ class WhatsAppConfigurationForm(forms.ModelForm):
         required=False,
         strip=True,
         widget=forms.PasswordInput(attrs=SEM_AUTOPREENCHER | {"autocomplete": "new-password"}),
-        help_text="A mesma do GATEWAY_TOKEN do serviço no Render (24 caracteres ou mais). Criptografada no banco.",
+        help_text="A mesma do GATEWAY_TOKEN do serviço, em /srv/erp/whatsapp.env na VPS (24 caracteres ou mais). Criptografada no banco.",
     )
     access_token = forms.CharField(
         label="Token de acesso permanente",
@@ -63,7 +63,7 @@ class WhatsAppConfigurationForm(forms.ModelForm):
         widgets = {
             "provedor": forms.RadioSelect(attrs={"class": "choice-pill-input"}),
             "gateway_url": forms.URLInput(
-                attrs=SEM_AUTOPREENCHER | {"autocomplete": "url", "placeholder": "https://whatsapp-qr-xxxx.onrender.com"}
+                attrs=SEM_AUTOPREENCHER | {"autocomplete": "url", "placeholder": "https://erp-vity-adv.benitessilva.com/wa-gateway"}
             ),
             "phone_number_id": forms.TextInput(attrs={"class": "form-control", "inputmode": "numeric"}),
             "business_account_id": forms.TextInput(attrs={"class": "form-control", "inputmode": "numeric"}),

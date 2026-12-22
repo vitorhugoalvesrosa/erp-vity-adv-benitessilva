@@ -521,12 +521,12 @@ MOTIVOS_IGNORADA = {
 def _diagnostico_entrega(request, entrega, entrada=None):
     """Explica, em português, se as mensagens recebidas pelo celular estão chegando ao ERP."""
     if not isinstance(entrega, dict):
-        return {"ok": None, "texto": "Atualize o serviço do QR code no Render para ver o diagnóstico da entrega."}
+        return {"ok": None, "texto": "Atualize o serviço do QR code (deploy/whatsapp-qr) para ver o diagnóstico da entrega."}
     esperado = request.build_absolute_uri(reverse("crm-whatsapp-qrcode-webhook"))
     configurado = (entrega.get("erpWebhookUrl") or "").strip()
     na_fila = int(entrega.get("naFila") or 0)
     if not configurado:
-        return {"ok": False, "texto": f"O serviço está sem ERP_WEBHOOK_URL. Configure no Render: {esperado}"}
+        return {"ok": False, "texto": f"O serviço está sem ERP_WEBHOOK_URL. Configure em /srv/erp/whatsapp.env: {esperado}"}
     if configurado != esperado:
         return {"ok": False, "texto": f"ERP_WEBHOOK_URL do serviço está diferente. Use exatamente: {esperado} (hoje: {configurado})"}
     if entrega.get("ultimoErro") and na_fila:

@@ -1,0 +1,6 @@
+[Unit]
+Description=ERP - backup do banco
+[Service]
+Type=oneshot
+User=erp
+ExecStart=/srv/erp/app/deploy/vps/backup.sh

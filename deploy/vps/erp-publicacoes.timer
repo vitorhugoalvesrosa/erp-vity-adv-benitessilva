@@ -1,0 +1,7 @@
+[Unit]
+Description=Publicações às 7h, 11h, 15h e 19h (Brasília)
+[Timer]
+OnCalendar=*-*-* 07,11,15,19:00:00 America/Sao_Paulo
+Persistent=true
+[Install]
+WantedBy=timers.target

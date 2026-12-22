@@ -1,6 +1,6 @@
 """Busca, no DJEN (Comunica PJe / CNJ), os processos em que uma OAB aparece nas publicações.
 
-A API é pública, mas só atende acessos vindos do Brasil. Fora do Brasil (o Render roda nos
+A API é pública, mas só atende acessos vindos do Brasil. Fora do Brasil (a VPS do ERP fica nos
 EUA), aponte DJEN_BASE_URL para um ponto de acesso no Brasil — veja deploy/djen-proxy/.
 """
 
@@ -105,7 +105,7 @@ def _get(params, espera=time.sleep):
             proxy = _usa_proxy()
             if exc.code == 401 and proxy:
                 raise DJENErro(
-                    "O ponto de acesso recusou a senha: DJEN_PROXY_TOKEN no Render precisa ser igual ao "
+                    "O ponto de acesso recusou a senha: DJEN_PROXY_TOKEN no .env do servidor precisa ser igual ao "
                     "PROXY_TOKEN na Vercel (e a Vercel precisa de um novo Deploy depois de criar a variável)."
                 ) from exc
             if exc.code == 404 and proxy:

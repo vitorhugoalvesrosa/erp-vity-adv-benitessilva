@@ -51,21 +51,32 @@ jobs:
       - run: npm test
 
   deploy:
-    # Publica a PRODUÇÃO no Render somente depois que os testes passam na main
-    # (secret RENDER_DEPLOY_HOOK_URL). O ambiente DEV é independente e é publicado
-    # pelo repositório erp-vity-adv-dev; este repo não dispara deploy do DEV.
-    # O hook fica em Render → serviço erp-vity-adv → Settings → Deploy Hook.
-    needs: test
+    # Publica a PRODUÇÃO na VPS da Contabo somente depois que os testes passam na main:
+    # entra por SSH como erp e roda deploy/vps/deploy.sh (backup, git pull, migrate, restart).
+    # O ambiente DEV é independente e é publicado pelo repositório erp-vity-adv-dev.
+    # Secrets: VPS_HOST, VPS_SSH_KEY (chave privada autorizada no usuário erp) e
+    # VPS_KNOWN_HOSTS (saída de ssh-keyscan). Veja deploy/vps/README.md.
+    needs: [test, whatsapp-qr]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-producao
+      cancel-in-progress: false
     steps:
-      - name: Disparar deploy da produção no Render
+      - name: Publicar a produção na VPS
         env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          HOST: ${{ secrets.VPS_HOST }}
+          CHAVE: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
-          if [ -z "$HOOK" ]; then
-            echo "::warning::Secret RENDER_DEPLOY_HOOK_URL não configurado; deploy da produção não disparado."
+          if [ -z "$HOST" ] || [ -z "$CHAVE" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::warning::Secrets da VPS não configurados (VPS_HOST, VPS_SSH_KEY, VPS_KNOWN_HOSTS); deploy da produção não disparado."
             exit 0
           fi
-          curl -fsS -X POST "$HOOK" > /dev/null
-          echo "Deploy da produção solicitado ao Render."
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$CHAVE" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "erp@$HOST" 'bash /srv/erp/app/deploy/vps/deploy.sh'

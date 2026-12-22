@@ -1,7 +1,7 @@
 # Ponto de acesso ao DJEN no Brasil
 
 A API pública do DJEN (`comunicaapi.pje.jus.br`) só atende conexões vindas do Brasil. O ERP roda
-no Render, fora do país, então a busca de processos por OAB passa por esta função, publicada na
+numa VPS nos EUA, fora do país, então a busca de processos por OAB passa por esta função, publicada na
 Vercel na região de São Paulo (`gru1`). O plano gratuito da Vercel é suficiente.
 
 ## Publicar (uma vez)
@@ -13,12 +13,12 @@ Vercel na região de São Paulo (`gru1`). O plano gratuito da Vercel é suficien
 
 ## Ligar ao ERP
 
-No Render, em **Environment**, crie:
+Em Administração → Integrações e APIs → DJEN, ou no `/srv/erp/.env` da VPS, configure:
 
 - `DJEN_BASE_URL` = `https://djen-proxy-xxxx.vercel.app/api/comunicacao`
 - `DJEN_PROXY_TOKEN` = a mesma senha do `PROXY_TOKEN`
 
-Salve. O Render reinicia o serviço e o botão **Buscar processos no DJEN** passa a funcionar.
+Se mudar o `.env`, reinicie o ERP (`sudo systemctl restart erp`). O botão **Buscar processos no DJEN** passa a funcionar.
 
 A função só repassa consultas de comunicações (filtros de OAB, processo, tribunal e datas) e
 recusa qualquer chamada sem o token.

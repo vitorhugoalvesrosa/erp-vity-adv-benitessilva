@@ -613,5 +613,9 @@
     {% if user.is_authenticated %}{% include "core/_ajuda_widget.html" %}{% endif %}
     <script src="{% static 'core/cep.js' %}" defer></script>
     <script src="{% static 'core/processo_busca.js' %}" defer></script>
+    {% if perms.crm.view_conversawhatsapp %}
+        <div class="wa-call-layer" data-ligacoes data-url="{% url 'whatsapp-ligacoes-tocando' %}" data-csrf="{{ csrf_token }}" data-atender="{{ perms.crm.change_conversawhatsapp|yesno:'1,0' }}" aria-live="assertive"></div>
+        <script src="{% static 'core/whatsapp_ligacoes.js' %}" defer></script>
+    {% endif %}
 </body>
 </html>

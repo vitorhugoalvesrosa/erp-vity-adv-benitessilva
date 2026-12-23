@@ -552,6 +552,9 @@ def abrir_conversa(telefone, *, nome="", conta=None):
 
 
 def processar_webhook(payload):
+    from . import ligacoes
+    from .models import conectado_por_qrcode
+
     recebidas = []
     for entry in payload.get("entry", []) or []:
         for change in entry.get("changes", []) or []:
@@ -560,7 +563,16 @@ def processar_webhook(payload):
                 c.get("wa_id", ""): (c.get("profile") or {}).get("name", "")
                 for c in value.get("contacts", []) or []
             }
+            if value.get("calls") or any(s.get("type") == "call" for s in value.get("statuses", []) or []):
+                provedor = (
+                    ligacoes.LigacaoWhatsApp.Provedor.QRCODE
+                    if conectado_por_qrcode()
+                    else ligacoes.LigacaoWhatsApp.Provedor.META
+                )
+                ligacoes.processar_eventos(value, nomes, provedor)
             for status in value.get("statuses", []) or []:
+                if status.get("type") == "call":
+                    continue
                 _atualizar_status(status)
             for message in value.get("messages", []) or []:
                 entrada = _registrar_entrada(message, nomes.get(message.get("from", ""), ""))
@@ -769,7 +781,11 @@ def _enviar_menu(conversa, cred):
 
 
 def _historico_para_ia(conversa):
-    mensagens = list(conversa.mensagens.exclude(status=MensagemWhatsApp.Status.FALHOU).order_by("-pk")[:HISTORICO_BOT])
+    mensagens = list(
+        conversa.mensagens.exclude(status=MensagemWhatsApp.Status.FALHOU)
+        .exclude(tipo__in=(MensagemWhatsApp.Tipo.LIGACAO, MensagemWhatsApp.Tipo.EVENTO))
+        .order_by("-pk")[:HISTORICO_BOT]
+    )
     turnos = []
     for mensagem in reversed(mensagens):
         role = "user" if mensagem.direcao == MensagemWhatsApp.Direcao.ENTRADA else "assistant"

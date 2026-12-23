@@ -21,7 +21,9 @@ import makeWASocket, {
 import {
   criarPool, estadoDaSessao, guardarContato, guardarMensagem, jidDoContato, lerMensagem, prepararTabelas
 } from './banco.mjs'
-import { conteudoParaEnvio, jidLimpo, motivoParaIgnorar, paraWebhook, somenteDigitos, statusParaWebhook } from './conteudo.mjs'
+import {
+  conteudoParaEnvio, jidLimpo, ligacaoParaWebhook, motivoParaIgnorar, paraWebhook, somenteDigitos, statusParaWebhook
+} from './conteudo.mjs'
 
 const PORT = Number(process.env.PORT || 3000)
 const TOKEN = (process.env.GATEWAY_TOKEN || '').trim()
@@ -94,6 +96,29 @@ async function conectar () {
       if (payload) await entregar(payload).catch((e) => logger.error(e))
     }
   })
+  // Ligações: o ERP avisa a equipe e registra no histórico (a voz fica no celular).
+  atual.ev.on('call', async (chamadas) => {
+    for (const call of chamadas || []) await tratarLigacao(call).catch((e) => logger.error(e))
+  })
+}
+
+async function telefoneDaLigacao (call) {
+  const jid = jidLimpo(call.callerPn || call.from || call.chatId || '')
+  if (jid.endsWith('@s.whatsapp.net')) return somenteDigitos(jid)
+  if (!jid.endsWith('@lid')) return ''
+  for (const [telefone, lid] of lidDoTelefone) if (lid === jid) return telefone
+  const pn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(jid)?.catch?.(() => null)
+  // Sem o telefone, usa o próprio LID (como nas mensagens desses contatos).
+  return somenteDigitos(pn || jid)
+}
+
+async function tratarLigacao (call) {
+  const telefone = await telefoneDaLigacao(call)
+  if (call.status === 'offer' && telefone && telefone === estado.numero) return // ligação feita pelo próprio celular
+  const payload = ligacaoParaWebhook(call, telefone)
+  if (!payload) return
+  logger.warn({ status: call.status, de: telefone, id: call.id }, 'Ligação; repassando ao ERP')
+  await entregar(payload)
 }
 
 async function tratarConexao (atual, u) {

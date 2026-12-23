@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Conversa com {{ conversa.nome_exibicao }} · WhatsApp</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 32px; color: #111827; background: #fff; font: 14px/1.5 "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif; }
+        header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 2px solid #111827; }
+        h1 { margin: 0; font-size: 20px; }
+        header p { margin: 2px 0 0; color: #374151; }
+        .acoes button { padding: 8px 16px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+        ol { list-style: none; margin: 16px 0 0; padding: 0; }
+        li { padding: 10px 0; border-bottom: 1px solid #e5e7eb; break-inside: avoid; }
+        .quem { font-weight: 700; }
+        .quando { color: #4b5563; font-size: 12px; margin-left: 6px; }
+        .texto { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .registro { color: #374151; font-style: italic; }
+        .anexo { color: #374151; }
+        footer { margin-top: 24px; color: #4b5563; font-size: 12px; }
+        @media print { body { padding: 0; } .acoes { display: none; } }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <h1>Conversa no WhatsApp com {{ conversa.nome_exibicao }}</h1>
+            <p>{{ telefone_formatado }}{% if conversa.status == "encerrada" and conversa.encerrada_em %} · Encerrada em {{ conversa.encerrada_em|date:"d/m/Y H:i" }}{% if conversa.encerrada_por %} por {{ conversa.encerrada_por.get_full_name|default:conversa.encerrada_por.username }}{% endif %}{% endif %}</p>
+        </div>
+        <div class="acoes"><button type="button" onclick="window.print()">Imprimir ou salvar em PDF</button></div>
+    </header>
+    <ol>
+        {% for mensagem in mensagens %}
+            <li{% if mensagem.e_registro %} class="registro"{% endif %}>
+                <span class="quem">
+                    {% if mensagem.tipo == "event" %}Registro
+                    {% elif mensagem.tipo == "call" %}Ligação
+                    {% elif mensagem.direcao == "entrada" %}{{ conversa.nome_exibicao }}
+                    {% elif mensagem.gerada_por_ia %}Bot
+                    {% elif mensagem.enviada_por %}{{ mensagem.enviada_por.get_full_name|default:mensagem.enviada_por.username }}
+                    {% else %}Escritório{% endif %}
+                </span>
+                <span class="quando">{{ mensagem.criada_em|date:"d/m/Y H:i" }}</span>
+                {% if mensagem.tem_midia %}<p class="texto anexo">[{{ mensagem.get_tipo_display }}{% if mensagem.midia_nome %}: {{ mensagem.midia_nome }}{% endif %}]</p>{% endif %}
+                {% if mensagem.texto %}<p class="texto">{{ mensagem.texto }}</p>{% endif %}
+                {% if mensagem.tipo == "call" and mensagem.ligacao.anotacao %}<p class="texto">Anotação: {{ mensagem.ligacao.anotacao }}</p>{% endif %}
+                {% if mensagem.status == "falhou" %}<p class="texto">(não entregue)</p>{% endif %}
+            </li>
+        {% empty %}
+            <li>Nenhuma mensagem nesta conversa.</li>
+        {% endfor %}
+    </ol>
+    <footer>Gerado pelo ERP em {{ gerado_em|date:"d/m/Y H:i" }}.</footer>
+</body>
+</html>

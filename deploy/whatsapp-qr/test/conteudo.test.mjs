@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conteudoParaEnvio, paraWebhook, remetente, statusParaWebhook } from '../conteudo.mjs'
+import { conteudoParaEnvio, ligacaoParaWebhook, paraWebhook, remetente, statusParaWebhook } from '../conteudo.mjs'
 
 const base = (message, key = {}) => ({
   key: { remoteJid: '5521999998888@s.whatsapp.net', id: 'ABC123', fromMe: false, ...key },
@@ -98,4 +98,28 @@ test('áudio OGG/Opus gravado vai como mensagem de voz; MP3 vai como arquivo de 
   assert.equal(mp3.mimetype, 'audio/mpeg')
   const oggSemVoz = conteudoParaEnvio({ arquivo, mime: 'audio/ogg', tipo: 'audio' })
   assert.equal(oggSemVoz.ptt, false)
+})
+
+test('ligação recebida vira evento "calls" no formato da Meta', () => {
+  const payload = ligacaoParaWebhook(
+    { id: 'CALL1', from: '5521999998888@s.whatsapp.net', status: 'offer', date: new Date(1764500000000), isVideo: false },
+    '5521999998888'
+  )
+  const change = payload.entry[0].changes[0]
+  assert.equal(change.field, 'calls')
+  assert.deepEqual(change.value.calls[0], {
+    id: 'CALL1', from: '5521999998888', event: 'connect', direction: 'USER_INITIATED', timestamp: '1764500000', is_video: false
+  })
+})
+
+test('ligação atendida, recusada, perdida e encerrada', () => {
+  const evento = (status, extra = {}) => ligacaoParaWebhook({ id: 'C', status, ...extra }, '5521999998888')?.entry[0].changes[0].value.calls[0].event
+  assert.equal(evento('accept'), 'accept')
+  assert.equal(evento('reject'), 'reject')
+  assert.equal(evento('timeout'), 'timeout')
+  assert.equal(evento('terminate'), 'terminate')
+  assert.equal(evento('offer', { offline: true }), 'timeout') // tocou com o serviço desconectado
+  assert.equal(evento('ringing'), undefined)
+  assert.equal(ligacaoParaWebhook({ id: 'G', status: 'offer', isGroup: true }, '5521999998888'), null)
+  assert.equal(ligacaoParaWebhook({ id: 'S', status: 'offer' }, ''), null)
 })

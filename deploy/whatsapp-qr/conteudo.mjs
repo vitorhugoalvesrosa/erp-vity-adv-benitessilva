@@ -186,3 +186,36 @@ export function conteudoParaEnvio ({ texto, arquivo, mime, nome, tipo, voz }) {
   }
   return { document: buffer, mimetype: mime || 'application/octet-stream', fileName: nome || 'arquivo', ...legenda }
 }
+
+// Aviso de ligação (evento "call" do Baileys) → payload do webhook no formato da Meta (campo
+// "calls"). O ERP avisa a equipe e registra a ligação; a voz continua no celular. Além do
+// "connect" e "terminate" da Meta, vão também "accept" (atendida no celular), "reject" e
+// "timeout" (ninguém atendeu).
+const EVENTO_LIGACAO = { offer: 'connect', accept: 'accept', reject: 'reject', timeout: 'timeout', terminate: 'terminate' }
+
+export function ligacaoParaWebhook (call, telefone) {
+  if (!call?.id || call.isGroup || !telefone) return null
+  // Ligação que tocou enquanto o serviço estava desconectado: já acabou sem ninguém atender.
+  const evento = call.offline && call.status === 'offer' ? 'timeout' : EVENTO_LIGACAO[call.status]
+  if (!evento) return null
+  const data = call.date ? new Date(call.date) : new Date()
+  return {
+    object: 'whatsapp_business_account',
+    entry: [{
+      changes: [{
+        field: 'calls',
+        value: {
+          contacts: [{ wa_id: telefone, profile: { name: '' } }],
+          calls: [{
+            id: String(call.id),
+            from: telefone,
+            event: evento,
+            direction: 'USER_INITIATED',
+            timestamp: String(Math.floor((Number.isNaN(data.getTime()) ? Date.now() : data.getTime()) / 1000)),
+            is_video: Boolean(call.isVideo)
+          }]
+        }
+      }]
+    }]
+  }
+}

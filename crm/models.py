@@ -261,6 +261,15 @@ class ConversaWhatsApp(models.Model):
     ultima_mensagem_em = models.DateTimeField(null=True, blank=True, db_index=True)
     ultima_entrada_em = models.DateTimeField(null=True, blank=True)
     ultima_mensagem_texto = models.CharField(max_length=255, blank=True)
+    encerrada_em = models.DateTimeField("Encerrada em", null=True, blank=True)
+    encerrada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Encerrada por",
+    )
     iniciada_em = models.DateTimeField(auto_now_add=True)
     atualizada_em = models.DateTimeField(auto_now=True)
 
@@ -313,6 +322,8 @@ class MensagemWhatsApp(models.Model):
         REACAO = "reaction", "Reação"
         MODELO = "template", "Modelo"
         OUTRO = "unsupported", "Não suportado"
+        LIGACAO = "call", "Ligação"
+        EVENTO = "event", "Registro do atendimento"
 
     class Status(models.TextChoices):
         RECEBIDA = "recebida", "Recebida"
@@ -359,6 +370,104 @@ class MensagemWhatsApp(models.Model):
     @property
     def e_imagem(self):
         return self.tipo in (self.Tipo.IMAGEM, self.Tipo.FIGURINHA)
+
+    @property
+    def e_registro(self):
+        """Ligações e registros do atendimento (encerrada, reaberta): não são mensagens do WhatsApp."""
+        return self.tipo in (self.Tipo.LIGACAO, self.Tipo.EVENTO)
+
+
+class LigacaoWhatsApp(models.Model):
+    """Ligação de voz pelo WhatsApp.
+
+    Pelo celular conectado por QR code o ERP só fica sabendo da ligação (tocando, atendida no
+    celular, perdida): a voz não passa pelo ERP. Pela API oficial da Meta (com as ligações
+    ligadas na configuração) o ERP atende e liga direto pelo navegador.
+    """
+
+    class Provedor(models.TextChoices):
+        QRCODE = "qrcode", "Celular conectado (QR code)"
+        META = "meta", "API oficial da Meta"
+        MANUAL = "manual", "Registrada pela equipe"
+
+    class Direcao(models.TextChoices):
+        ENTRADA = "entrada", "Recebida"
+        SAIDA = "saida", "Feita"
+
+    class Status(models.TextChoices):
+        TOCANDO = "tocando", "Tocando"
+        EM_ANDAMENTO = "em_andamento", "Em andamento"
+        ATENDIDA = "atendida", "Atendida"
+        PERDIDA = "perdida", "Perdida"
+        RECUSADA = "recusada", "Recusada"
+        SEM_RESPOSTA = "sem_resposta", "Não atendida pelo cliente"
+        FALHOU = "falhou", "Não completada"
+
+    conversa = models.ForeignKey(ConversaWhatsApp, on_delete=models.CASCADE, related_name="ligacoes")
+    mensagem = models.OneToOneField(
+        MensagemWhatsApp,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ligacao",
+    )
+    provider_call_id = models.CharField(max_length=255, blank=True, db_index=True)
+    provedor = models.CharField(max_length=10, choices=Provedor.choices, default=Provedor.QRCODE)
+    direcao = models.CharField(max_length=10, choices=Direcao.choices, default=Direcao.ENTRADA)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.TOCANDO)
+    video = models.BooleanField(default=False)
+    atendente = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ligacoes_whatsapp",
+    )
+    iniciada_em = models.DateTimeField(default=timezone.now)
+    atendida_em = models.DateTimeField(null=True, blank=True)
+    encerrada_em = models.DateTimeField(null=True, blank=True)
+    duracao_segundos = models.PositiveIntegerField(null=True, blank=True)
+    anotacao = models.TextField("Anotação", blank=True)
+    dados_provedor = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-iniciada_em", "-pk"]
+        verbose_name = "Ligação WhatsApp"
+        verbose_name_plural = "Ligações WhatsApp"
+
+    def __str__(self):
+        return f"{self.descricao} - {self.conversa.nome_exibicao}"
+
+    @property
+    def finalizada(self):
+        return self.status not in (self.Status.TOCANDO, self.Status.EM_ANDAMENTO)
+
+    @property
+    def duracao_texto(self):
+        if not self.duracao_segundos:
+            return ""
+        minutos, segundos = divmod(self.duracao_segundos, 60)
+        if not minutos:
+            return f"{segundos} s"
+        return f"{minutos} min {segundos:02d} s" if segundos else f"{minutos} min"
+
+    @property
+    def descricao(self):
+        tipo = "Ligação de vídeo" if self.video else "Ligação"
+        entrada = self.direcao == self.Direcao.ENTRADA
+        textos = {
+            self.Status.TOCANDO: f"{tipo} tocando",
+            self.Status.EM_ANDAMENTO: f"{tipo} em andamento",
+            self.Status.ATENDIDA: f"{tipo} recebida" if entrada else f"{tipo} feita",
+            self.Status.PERDIDA: f"{tipo} perdida",
+            self.Status.RECUSADA: f"{tipo} recusada" if entrada else "O cliente recusou a ligação",
+            self.Status.SEM_RESPOSTA: "O cliente não atendeu",
+            self.Status.FALHOU: f"{tipo} não completada",
+        }
+        texto = textos.get(self.status, tipo)
+        if self.status == self.Status.ATENDIDA and self.duracao_texto:
+            texto += f" · {self.duracao_texto}"
+        return texto
 
 
 def _novo_verify_token():
@@ -422,6 +531,12 @@ class WhatsAppConfiguration(models.Model):
         default=_novo_verify_token,
     )
     is_active = models.BooleanField("Integração ativa", default=True)
+    ligacoes_no_erp = models.BooleanField(
+        "Atender e fazer ligações pelo ERP",
+        default=False,
+        help_text="Só pela API oficial da Meta, com as ligações ativadas no número (WhatsApp Business Calling). "
+        "Pelo QR code o ERP avisa as ligações e registra no histórico, mas a voz fica no celular.",
+    )
     bot_enabled = models.BooleanField("Bot de atendimento ligado", default=True)
     bot_instructions = models.TextField(
         "Instruções para o bot",

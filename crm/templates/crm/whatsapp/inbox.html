@@ -5,7 +5,7 @@
         <div>
             <p class="eyebrow">CRM e vendas</p>
             <h1>Atendimento WhatsApp</h1>
-            <p>Tudo que chega no número do escritório aparece aqui. O bot faz o primeiro atendimento e a equipe assume quando precisar.</p>
+            {% if configurado %}<span class="wa-pill is-success wa-connection"><span class="wa-dot" aria-hidden="true"></span>Número conectado{% if por_qrcode %} pelo QR code{% else %} pela API oficial{% endif %}</span>{% endif %}
         </div>
         <div class="page-heading-actions">
             <a class="button button-secondary" href="{% url 'whatsapp-avisos' %}">Avisos aos clientes</a>
@@ -25,17 +25,50 @@
 
     <section class="wa-inbox{% if conversa %} has-conversa{% endif %}" data-inbox data-total-unread="{{ total_nao_lidas }}">
         <aside class="wa-sidebar" aria-label="Conversas">
-            <form class="wa-search" method="get" action="{% url 'whatsapp-inbox' %}" role="search">
-                <svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>
-                <input class="form-control" type="search" name="q" value="{{ busca }}" placeholder="Buscar por nome ou número" aria-label="Buscar conversas">
-                <input type="hidden" name="f" value="{{ filtro }}">
-            </form>
-            <nav class="wa-filters" aria-label="Filtrar conversas">
-                {% for valor, rotulo in filtros %}
-                    <a class="chip{% if filtro == valor %} is-active{% endif %}" href="?f={{ valor }}{% if busca %}&amp;q={{ busca|urlencode }}{% endif %}"{% if filtro == valor %} aria-current="true"{% endif %}>{{ rotulo }}</a>
-                {% endfor %}
-            </nav>
-            <div class="wa-list" id="wa-list" data-url="{% url 'whatsapp-lista' %}?f={{ filtro }}&amp;q={{ busca|urlencode }}{% if conversa %}&amp;c={{ conversa.pk }}{% endif %}" aria-live="polite">
+            <div class="wa-sidebar-top">
+                <form class="wa-search" method="get" action="{% url 'whatsapp-inbox' %}" role="search">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+                    <input class="form-control" type="search" name="q" value="{{ busca }}" placeholder="Buscar nome, número ou mensagem" aria-label="Buscar conversas por nome, número ou texto das mensagens">
+                    {% if aba != "andamento" %}<input type="hidden" name="aba" value="{{ aba }}">{% endif %}
+                    {% if filtro != "todas" %}<input type="hidden" name="f" value="{{ filtro }}">{% endif %}
+                    {% if aba == "encerradas" %}
+                        <input type="hidden" name="periodo" value="{{ parametros.periodo }}">
+                        {% if parametros.atendente %}<input type="hidden" name="atendente" value="{{ parametros.atendente }}">{% endif %}
+                    {% endif %}
+                </form>
+                <nav class="wa-tabs" aria-label="Situação das conversas">
+                    {% for valor, rotulo, qs in abas %}
+                        <a class="wa-tab{% if aba == valor %} is-active{% endif %}" href="{% url 'whatsapp-inbox' %}{% if qs %}?{{ qs }}{% endif %}"{% if aba == valor %} aria-current="page"{% endif %}>
+                            {{ rotulo }}{% if valor == "andamento" and contadores.andamento %} <span class="wa-count num">{{ contadores.andamento }}</span>{% endif %}
+                        </a>
+                    {% endfor %}
+                </nav>
+                {% if aba == "andamento" %}
+                    <nav class="wa-filters" aria-label="Filtrar conversas em andamento">
+                        {% for valor, rotulo, qs in filtros %}
+                            <a class="chip{% if filtro == valor %} is-active{% endif %}" href="{% url 'whatsapp-inbox' %}{% if qs %}?{{ qs }}{% endif %}"{% if filtro == valor %} aria-current="true"{% endif %}>
+                                {{ rotulo }}{% if valor == "nao_lidas" and contadores.nao_lidas %} · <span class="num">{{ contadores.nao_lidas }}</span>{% elif valor == "fila" and contadores.fila %} · <span class="num">{{ contadores.fila }}</span>{% endif %}
+                            </a>
+                        {% endfor %}
+                    </nav>
+                {% elif aba == "encerradas" %}
+                    <form class="wa-closed-filters" method="get" action="{% url 'whatsapp-inbox' %}" data-autosubmit>
+                        <input type="hidden" name="aba" value="encerradas">
+                        {% if busca %}<input type="hidden" name="q" value="{{ busca }}">{% endif %}
+                        <label class="visually-hidden" for="wa-periodo">Período</label>
+                        <select class="form-control" id="wa-periodo" name="periodo">
+                            {% for valor, rotulo in periodos %}<option value="{{ valor }}"{% if parametros.periodo == valor %} selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+                        </select>
+                        <label class="visually-hidden" for="wa-atendente">Quem encerrou</label>
+                        <select class="form-control" id="wa-atendente" name="atendente">
+                            <option value="">Todos os atendentes</option>
+                            {% for pessoa in atendentes %}<option value="{{ pessoa.pk }}"{% if parametros.atendente == pessoa.pk|stringformat:'d' %} selected{% endif %}>{{ pessoa.get_full_name|default:pessoa.username }}</option>{% endfor %}
+                        </select>
+                        <noscript><button class="button button-secondary" type="submit">Filtrar</button></noscript>
+                    </form>
+                {% endif %}
+            </div>
+            <div class="wa-list" id="wa-list" data-url="{% url 'whatsapp-lista' %}?{{ lista_qs }}{% if lista_qs %}&amp;{% endif %}{% if conversa %}c={{ conversa.pk }}{% endif %}" aria-live="polite">
                 {% include "crm/whatsapp/_lista.html" %}
             </div>
         </aside>
@@ -43,7 +76,13 @@
         <section class="wa-chat" aria-label="Conversa">
             {% if conversa %}
                 <div id="wa-header">{% include "crm/whatsapp/_cabecalho.html" %}</div>
-                <div class="wa-log" id="wa-log" data-updates-url="{% url 'whatsapp-atualizacoes' pk=conversa.pk %}" data-window-open="{{ conversa.janela_aberta|yesno:'1,0' }}" aria-live="polite">
+                {% if conversa.status == "encerrada" %}
+                    <p class="wa-closed-note">
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8h.01M11 12h1v5h1"></path></svg>
+                        Conversa encerrada, aberta só para consulta. Se o cliente escrever de novo, ela volta para “Em andamento” com todo o histórico.
+                    </p>
+                {% endif %}
+                <div class="wa-log" id="wa-log" data-updates-url="{% url 'whatsapp-atualizacoes' pk=conversa.pk %}" data-window-open="{{ conversa.janela_aberta|yesno:'1,0' }}" data-encerrada="{% if conversa.status == 'encerrada' %}1{% else %}0{% endif %}" aria-live="polite">
                     {% for mensagem in mensagens %}
                         {% include "crm/whatsapp/_mensagem.html" %}
                     {% empty %}
@@ -53,6 +92,12 @@
 
                 {% if not pode_atender %}
                     <p class="wa-readonly">Seu perfil pode acompanhar as conversas, mas não responder.</p>
+                {% elif conversa.status == "encerrada" %}
+                    <form class="wa-readonly wa-reopen" method="post" action="{% url 'whatsapp-acao' pk=conversa.pk %}">
+                        {% csrf_token %}
+                        <span>Para responder, reabra a conversa: ela volta para você em “Em andamento”.</span>
+                        <button class="button" type="submit" name="action" value="reabrir">Reabrir conversa</button>
+                    </form>
                 {% elif conversa.janela_aberta %}
                     <form class="wa-composer" id="wa-composer" method="post" action="{% url 'whatsapp-enviar' pk=conversa.pk %}" enctype="multipart/form-data">
                         {% csrf_token %}
@@ -64,7 +109,7 @@
                         </div>
                         <div class="wa-composer-row">
                             <label class="icon-button wa-attach" title="Anexar arquivo">
-                                <svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg>
+                                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-2.8-2.8L15.5 7"></path></svg>
                                 <span class="visually-hidden">Anexar arquivo</span>
                                 <input type="file" name="arquivo" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.mp3,.ogg,.mp4" data-file hidden>
                             </label>
@@ -73,7 +118,10 @@
                                 <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg>
                                 <span class="visually-hidden">Gravar áudio</span>
                             </button>
-                            <button class="button" type="submit" data-send>Enviar</button>
+                            <button class="button wa-send" type="submit" data-send title="Enviar">
+                                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"></path></svg>
+                                <span class="visually-hidden">Enviar</span>
+                            </button>
                         </div>
                         <div class="wa-recorder" data-recorder hidden>
                             <span class="wa-recorder-dot" data-recorder-dot aria-hidden="true"></span>
@@ -84,9 +132,9 @@
                             <button class="button" type="button" data-recorder-send hidden>Enviar áudio</button>
                         </div>
                         <p class="wa-composer-hint">
-                            Enter envia, Shift+Enter quebra a linha.
+                            Enter envia · Shift+Enter quebra a linha.
                             {% if conversa.bot_ativo %}Ao responder, você assume a conversa e o bot para.{% endif %}
-                            Janela de 24 h aberta até <span class="num">{{ conversa.janela_expira_em|date:"d/m H:i" }}</span>.
+                            {% if conversa.janela_expira_em %}Janela de 24 h aberta até <span class="num">{{ conversa.janela_expira_em|date:"d/m H:i" }}</span>.{% endif %}
                         </p>
                     </form>
                 {% else %}
@@ -105,7 +153,35 @@
                 </div>
             {% endif %}
         </section>
+        {% if conversa %}{% include "crm/whatsapp/_painel.html" %}{% endif %}
     </section>
+
+    {% if conversa and pode_atender %}
+        <dialog class="wa-dialog" id="wa-registrar-ligacao" aria-labelledby="wa-registrar-titulo">
+            <form method="post" action="{% url 'whatsapp-ligacao-registrar' pk=conversa.pk %}">
+                {% csrf_token %}
+                <h2 id="wa-registrar-titulo">Registrar ligação feita</h2>
+                <p>Para ligações feitas pelo celular ou pelo WhatsApp do computador. Fica no histórico da conversa.</p>
+                <fieldset class="wa-dialog-options">
+                    <legend class="visually-hidden">Resultado</legend>
+                    <label><input type="radio" name="resultado" value="atendida" checked> O cliente atendeu</label>
+                    <label><input type="radio" name="resultado" value="sem_resposta"> Não atendeu</label>
+                </fieldset>
+                <div class="form-field">
+                    <label for="wa-ligacao-minutos">Duração (minutos)</label>
+                    <input class="form-control" id="wa-ligacao-minutos" type="number" name="minutos" min="0" max="600" value="1" inputmode="numeric">
+                </div>
+                <div class="form-field">
+                    <label for="wa-ligacao-anotacao">Anotação</label>
+                    <textarea class="form-control" id="wa-ligacao-anotacao" name="anotacao" rows="3" maxlength="2000" placeholder="O que foi combinado na ligação"></textarea>
+                </div>
+                <div class="wa-dialog-actions">
+                    <button class="button button-secondary" type="button" data-dialog-close>Cancelar</button>
+                    <button class="button" type="submit">Registrar</button>
+                </div>
+            </form>
+        </dialog>
+    {% endif %}
 
     {% include "crm/whatsapp/_modelo_script.html" %}
     <script>
@@ -154,6 +230,7 @@
                         if (response.ok) {
                             const data = await response.json();
                             if ((data.janela_aberta ? "1" : "0") !== log.dataset.windowOpen) { window.location.reload(); return; }
+                            if ((data.encerrada ? "1" : "0") !== log.dataset.encerrada && !document.querySelector("dialog[open]")) { window.location.reload(); return; }
                             data.mensagens.forEach(append);
                             Object.entries(data.status).forEach(([id, info]) => {
                                 const item = log.querySelector(`.wa-msg[data-id="${id}"]`);
@@ -162,9 +239,11 @@
                                 const error = item.querySelector("[data-error]");
                                 if (error) { error.textContent = info.erro; error.hidden = !info.erro; }
                             });
+                            // Não troca o cabeçalho com um menu aberto ou alguém usando um botão dele.
+                            const emUso = header.querySelector("details[open]") || header.contains(document.activeElement);
                             const temp = document.createElement("div");
                             temp.innerHTML = data.cabecalho;
-                            if (header.innerHTML.trim() !== temp.innerHTML.trim()) header.innerHTML = data.cabecalho;
+                            if (!emUso && header.innerHTML.trim() !== temp.innerHTML.trim()) header.innerHTML = data.cabecalho;
                         }
                     }
                 } catch (error) {
@@ -175,6 +254,32 @@
             };
             window.setInterval(poll, 4000);
             document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+            // Menus (Ligar), painel do contato e registro de ligação.
+            const dialogo = document.getElementById("wa-registrar-ligacao");
+            document.addEventListener("click", (event) => {
+                const alvo = event.target;
+                document.querySelectorAll(".wa-menu[open]").forEach((menu) => {
+                    if (!menu.contains(alvo) || alvo.closest(".wa-menu-item")) menu.open = false;
+                });
+                if (alvo.closest("[data-painel-toggle]")) {
+                    const aberto = inbox.classList.toggle("show-panel");
+                    document.querySelectorAll("[data-painel-toggle]").forEach((botao) => botao.setAttribute("aria-expanded", aberto ? "true" : "false"));
+                }
+                if (alvo.closest("[data-registrar-ligacao]") && dialogo) {
+                    dialogo.showModal();
+                    dialogo.querySelector("textarea").focus();
+                }
+                if (alvo.closest("[data-dialog-close]")) alvo.closest("dialog").close();
+            });
+            document.addEventListener("keydown", (event) => {
+                if (event.key !== "Escape") return;
+                document.querySelectorAll(".wa-menu[open]").forEach((menu) => { menu.open = false; menu.querySelector("summary").focus(); });
+                if (inbox.classList.contains("show-panel")) inbox.classList.remove("show-panel");
+            });
+            document.querySelectorAll("form[data-autosubmit] select").forEach((campo) => {
+                campo.addEventListener("change", () => campo.form.submit());
+            });
 
             const composer = document.getElementById("wa-composer");
             if (!composer) return;

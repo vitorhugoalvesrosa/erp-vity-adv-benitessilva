@@ -174,12 +174,21 @@
                             {% endif %}
                         {% endfor %}
                     </div>
+                    <div class="toggle-list">
+                        <label class="toggle-row" for="{{ form.ligacoes_no_erp.id_for_label }}">
+                            {{ form.ligacoes_no_erp }}
+                            <span>
+                                <strong>{{ form.ligacoes_no_erp.label }}</strong>
+                                <small>A equipe atende e liga pelo navegador, com o microfone do computador. Antes, ative as ligações do número no WhatsApp Manager (Números de telefone → Ligações) e assine o campo “calls” no webhook do app. Pelo QR code, o ERP só avisa as ligações e registra no histórico.</small>
+                            </span>
+                        </label>
+                    </div>
                 </div>
 
                 <h2 class="form-section-title">Funcionamento</h2>
                 <div class="toggle-list">
                     {% for field in form %}
-                        {% if field.field.widget.input_type == "checkbox" %}
+                        {% if field.field.widget.input_type == "checkbox" and field.name != "ligacoes_no_erp" %}
                             <label class="toggle-row" for="{{ field.id_for_label }}">
                                 {{ field }}
                                 <span>

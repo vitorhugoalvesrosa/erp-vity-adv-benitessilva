@@ -1,5 +1,46 @@
-<article class="wa-msg wa-msg-{{ mensagem.direcao }}" data-id="{{ mensagem.pk }}" data-status="{{ mensagem.status }}">
+{% if mensagem.tipo == "event" %}
+<div class="wa-msg wa-event" id="msg-{{ mensagem.pk }}" data-id="{{ mensagem.pk }}" data-status="{{ mensagem.status }}">
+    <span>{{ mensagem.texto }} · <time class="num" datetime="{{ mensagem.criada_em|date:'c' }}">{{ mensagem.criada_em|date:"d/m H:i" }}</time></span>
+</div>
+{% elif mensagem.tipo == "call" %}
+<div class="wa-msg wa-call{% if mensagem.ligacao.status == 'perdida' or mensagem.ligacao.status == 'recusada' %} is-missed{% endif %}" id="msg-{{ mensagem.pk }}" data-id="{{ mensagem.pk }}" data-status="{{ mensagem.status }}">
+    <div class="wa-call-card">
+        <span class="wa-call-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                {% if mensagem.ligacao.status == "perdida" or mensagem.ligacao.status == "recusada" %}<path d="m23 1-6 6M17 1l6 6"></path>
+                {% elif mensagem.direcao == "saida" %}<path d="M16 3h5v5M21 3l-6 6"></path>
+                {% else %}<path d="M21 3l-6 6M15 4v5h5"></path>{% endif %}
+                <path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"></path>
+            </svg>
+        </span>
+        <span class="wa-call-body">
+            <strong>{{ mensagem.texto }}</strong>
+            <span>
+                <time class="num" datetime="{{ mensagem.criada_em|date:'c' }}">{{ mensagem.criada_em|date:"d/m H:i" }}</time>
+                {% if mensagem.ligacao.atendente %} · {{ mensagem.ligacao.atendente.get_full_name|default:mensagem.ligacao.atendente.username }}{% endif %}
+                {% if mensagem.ligacao.provedor == "qrcode" and mensagem.ligacao.status == "atendida" %} · atendida no celular{% endif %}
+            </span>
+            {% if mensagem.ligacao.anotacao %}<span class="wa-call-note">{{ mensagem.ligacao.anotacao|linebreaksbr }}</span>{% endif %}
+            {% if mensagem.ligacao and perms.crm.change_conversawhatsapp %}
+                <details class="wa-call-annotate">
+                    <summary>{% if mensagem.ligacao.anotacao %}Editar anotação{% else %}Anotar{% endif %}</summary>
+                    <form method="post" action="{% url 'whatsapp-ligacao-anotar' pk=mensagem.ligacao.pk %}">
+                        {% csrf_token %}
+                        <label class="visually-hidden" for="anotacao-{{ mensagem.ligacao.pk }}">Anotação da ligação</label>
+                        <textarea class="form-control" id="anotacao-{{ mensagem.ligacao.pk }}" name="anotacao" rows="2" maxlength="2000">{{ mensagem.ligacao.anotacao }}</textarea>
+                        <button class="button button-secondary" type="submit">Salvar</button>
+                    </form>
+                </details>
+            {% endif %}
+        </span>
+    </div>
+</div>
+{% else %}
+<article class="wa-msg wa-msg-{{ mensagem.direcao }}" id="msg-{{ mensagem.pk }}" data-id="{{ mensagem.pk }}" data-status="{{ mensagem.status }}">
     <div class="wa-bubble{% if mensagem.tipo == 'reaction' %} is-reaction{% endif %}">
+        {% if mensagem.direcao == "saida" %}
+            <span class="wa-author">{% if mensagem.gerada_por_ia %}Bot{% elif mensagem.enviada_por %}{{ mensagem.enviada_por.get_full_name|default:mensagem.enviada_por.username }}{% endif %}</span>
+        {% endif %}
         {% if mensagem.tipo == "template" %}<span class="wa-tag">Modelo aprovado</span>{% endif %}
         {% if mensagem.tem_midia %}
             {% url 'whatsapp-midia' pk=mensagem.pk as midia_url %}
@@ -20,12 +61,10 @@
         {% endif %}
         {% if mensagem.texto %}<p class="wa-text">{{ mensagem.texto|urlize|linebreaksbr }}</p>{% endif %}
         <footer class="wa-meta">
-            {% if mensagem.direcao == "saida" %}
-                <span>{% if mensagem.gerada_por_ia %}Bot{% elif mensagem.enviada_por %}{{ mensagem.enviada_por.get_full_name|default:mensagem.enviada_por.username }}{% endif %}</span>
-            {% endif %}
             <time class="num" datetime="{{ mensagem.criada_em|date:'c' }}">{{ mensagem.criada_em|date:"d/m H:i" }}</time>
             {% if mensagem.direcao == "saida" %}<span class="wa-ticks" data-ticks aria-label="{{ mensagem.get_status_display }}" title="{{ mensagem.get_status_display }}"></span>{% endif %}
         </footer>
         <p class="wa-error" data-error{% if not mensagem.erro %} hidden{% endif %}>{{ mensagem.erro }}</p>
     </div>
 </article>
+{% endif %}

@@ -1,27 +1,40 @@
+{% now "Ymd" as hoje_ymd %}
+{% if aba == "encerradas" and conversas %}
+    <p class="wa-list-count">{{ total_lista }} conversa{{ total_lista|pluralize }} encerrada{{ total_lista|pluralize }}{% if busca %} com “{{ busca }}”{% endif %}</p>
+{% endif %}
 {% for item in conversas %}
-    <a class="wa-item{% if conversa and item.pk == conversa.pk %} is-active{% endif %}{% if item.nao_lidas %} is-unread{% endif %}" href="{% url 'whatsapp-conversa' pk=item.pk %}{% if filtro != 'abertas' or busca %}?f={{ filtro }}&amp;q={{ busca|urlencode }}{% endif %}"{% if conversa and item.pk == conversa.pk %} aria-current="true"{% endif %}>
-        <span class="wa-avatar" aria-hidden="true">{{ item.nome_exibicao|slice:":1"|upper }}</span>
+    <a class="wa-item{% if item.pk == conversa_pk %} is-active{% endif %}{% if item.nao_lidas %} is-unread{% endif %}" href="{% url 'whatsapp-conversa' pk=item.pk %}{% if lista_qs %}?{{ lista_qs }}{% endif %}"{% if item.pk == conversa_pk %} aria-current="true"{% endif %}>
+        <span class="wa-avatar" data-cor="{{ item.pk|stringformat:'d'|slice:'-1:' }}" aria-hidden="true">{{ item.nome_exibicao|slice:":1"|upper }}</span>
         <span class="wa-item-body">
             <span class="wa-item-top">
                 <strong>{{ item.nome_exibicao }}</strong>
-                {% if item.ultima_mensagem_em %}<time class="num" datetime="{{ item.ultima_mensagem_em|date:'c' }}">{{ item.ultima_mensagem_em|date:"d/m H:i" }}</time>{% endif %}
+                {% if aba == "encerradas" and item.encerrada_em %}
+                    <time class="num" datetime="{{ item.encerrada_em|date:'c' }}">{{ item.encerrada_em|date:"d/m/y" }}</time>
+                {% elif item.ultima_mensagem_em %}
+                    <time class="num" datetime="{{ item.ultima_mensagem_em|date:'c' }}">{% if item.ultima_mensagem_em|date:"Ymd" == hoje_ymd %}{{ item.ultima_mensagem_em|date:"H:i" }}{% else %}{{ item.ultima_mensagem_em|date:"d/m" }}{% endif %}</time>
+                {% endif %}
             </span>
             <span class="wa-item-bottom">
                 <span class="wa-preview">{{ item.ultima_mensagem_texto|default:"Sem mensagens" }}</span>
                 {% if item.nao_lidas %}<span class="wa-unread num" aria-label="{{ item.nao_lidas }} não lidas">{{ item.nao_lidas }}</span>{% endif %}
             </span>
             <span class="wa-item-tags">
-                {% if item.status == "encerrada" %}<span class="badge badge-neutral">Encerrada</span>
-                {% elif item.status == "aguardando_vendedor" %}<span class="badge badge-warning">Aguardando equipe</span>
-                {% elif item.bot_ativo %}<span class="badge badge-info">Bot</span>
+                {% if item.status == "encerrada" %}
+                    <span class="wa-pill">Encerrada{% if item.encerrada_por %} · {{ item.encerrada_por.get_full_name|default:item.encerrada_por.username }}{% endif %}</span>
+                {% elif item.status == "aguardando_vendedor" %}<span class="wa-pill is-warning">Aguardando equipe</span>
+                {% elif item.bot_ativo %}<span class="wa-pill is-info">Bot</span>
+                {% else %}<span class="wa-pill is-success">Com a equipe</span>
                 {% endif %}
-                {% if item.atendente %}<span class="wa-agent">{{ item.atendente.get_full_name|default:item.atendente.username }}</span>{% endif %}
+                {% if item.atendente and item.status != "encerrada" %}<span class="wa-agent">{{ item.atendente.get_full_name|default:item.atendente.username }}</span>{% endif %}
             </span>
         </span>
     </a>
 {% empty %}
     <div class="wa-list-empty">
-        <strong>{% if busca %}Nada encontrado{% else %}Nenhuma conversa aqui{% endif %}</strong>
-        <p>{% if busca %}Confira o nome ou o número buscado.{% else %}As mensagens que chegarem no número aparecem nesta lista.{% endif %}</p>
+        <strong>{% if busca %}Nada encontrado{% elif aba == "encerradas" %}Nenhuma conversa encerrada neste período{% else %}Nenhuma conversa aqui{% endif %}</strong>
+        <p>{% if busca %}Confira o nome, o número ou o trecho da mensagem buscado.{% elif aba == "encerradas" %}Escolha um período maior para ver conversas mais antigas.{% else %}As mensagens que chegarem no número aparecem nesta lista.{% endif %}</p>
     </div>
 {% endfor %}
+{% if total_lista > limite_lista %}
+    <p class="wa-list-count">Mostrando as {{ limite_lista }} mais recentes de {{ total_lista }}. Use a busca para achar as outras.</p>
+{% endif %}

@@ -1,12 +1,16 @@
 """Telas do atendimento pelo WhatsApp: caixa de entrada, conversa e configuração."""
 
+import json
 import re
+from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -14,9 +18,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from . import whatsapp_qr
+from . import ligacoes, whatsapp_qr
 from .forms import ModeloForm, NovaConversaForm, WhatsAppConfigurationForm
-from .models import ConversaWhatsApp, MensagemWhatsApp, WhatsAppConfiguration, _novo_verify_token
+from .models import ConversaWhatsApp, LigacaoWhatsApp, MensagemWhatsApp, WhatsAppConfiguration, _novo_verify_token
 from .whatsapp import (
     WhatsAppError,
     abrir_conversa,
@@ -37,14 +41,26 @@ PERM_VER = "crm.view_conversawhatsapp"
 PERM_ATENDER = "crm.change_conversawhatsapp"
 PERM_INICIAR = "crm.add_conversawhatsapp"
 MENSAGENS_NA_TELA = 200
+ABAS = (
+    ("andamento", "Em andamento"),
+    ("encerradas", "Encerradas"),
+    ("todas", "Todas"),
+)
 FILTROS = (
-    ("abertas", "Abertas"),
+    ("todas", "Todas"),
     ("nao_lidas", "Não lidas"),
     ("fila", "Aguardando equipe"),
     ("minhas", "Minhas"),
     ("bot", "Com o bot"),
-    ("encerradas", "Encerradas"),
 )
+PERIODOS = (
+    ("90", "Últimos 90 dias"),
+    ("30", "Últimos 30 dias"),
+    ("365", "Último ano"),
+    ("tudo", "Todo o período"),
+)
+PARAMETROS_PADRAO = {"aba": "andamento", "f": "todas", "periodo": "90", "atendente": "", "q": ""}
+CONVERSAS_NA_LISTA = 150
 INLINE_MIME_PREFIXES = ("image/", "audio/", "video/")
 MIDIA_EM_CACHE_MAX = 5 * 1024 * 1024  # áudios e fotos; vídeos grandes não ficam na memória
 
@@ -58,39 +74,147 @@ def _is_fetch(request):
     return request.headers.get("X-Requested-With") == "fetch"
 
 
-def _conversas(request):
-    filtro = request.GET.get("f") or "abertas"
-    busca = (request.GET.get("q") or "").strip()
-    qs = ConversaWhatsApp.objects.select_related("conta", "atendente")
-    if filtro == "nao_lidas":
-        qs = qs.filter(nao_lidas__gt=0)
-    elif filtro == "fila":
-        qs = qs.filter(status=ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR)
-    elif filtro == "minhas":
-        qs = qs.filter(atendente=request.user).exclude(status=ConversaWhatsApp.Status.ENCERRADA)
-    elif filtro == "bot":
-        qs = qs.filter(bot_ativo=True).exclude(status=ConversaWhatsApp.Status.ENCERRADA)
-    elif filtro == "encerradas":
-        qs = qs.filter(status=ConversaWhatsApp.Status.ENCERRADA)
-    else:
-        filtro = "abertas"
-        qs = qs.exclude(status=ConversaWhatsApp.Status.ENCERRADA)
+def _parametros(request):
+    """Aba, filtro, período, atendente e busca da lista (aceita os endereços antigos ?f=...)."""
+    get = request.GET
+    aba = get.get("aba") or ""
+    filtro = get.get("f") or "todas"
+    if filtro == "encerradas":
+        aba, filtro = aba or "encerradas", "todas"
+    elif filtro == "abertas":
+        filtro = "todas"
+    if aba not in dict(ABAS):
+        aba = "andamento"
+    if aba != "andamento" or filtro not in dict(FILTROS):
+        filtro = "todas"
+    periodo = get.get("periodo") or "90"
+    if periodo not in dict(PERIODOS):
+        periodo = "90"
+    atendente = get.get("atendente") or ""
+    return {
+        "aba": aba,
+        "f": filtro,
+        "periodo": periodo,
+        "atendente": atendente if atendente.isdigit() else "",
+        "q": (get.get("q") or "").strip()[:100],
+    }
+
+
+def _querystring(parametros, **trocar):
+    dados = {**parametros, **trocar}
+    return urlencode({k: v for k, v in dados.items() if v and v != PARAMETROS_PADRAO.get(k)})
+
+
+def _conversas(request, parametros):
+    """Conversas da lista (no máximo CONVERSAS_NA_LISTA) e o total encontrado."""
+    encerrada = ConversaWhatsApp.Status.ENCERRADA
+    qs = ConversaWhatsApp.objects.select_related("conta", "atendente", "encerrada_por")
+    if parametros["aba"] == "andamento":
+        qs = qs.exclude(status=encerrada)
+        filtro = parametros["f"]
+        if filtro == "nao_lidas":
+            qs = qs.filter(nao_lidas__gt=0)
+        elif filtro == "fila":
+            qs = qs.filter(status=ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR)
+        elif filtro == "minhas":
+            qs = qs.filter(atendente=request.user)
+        elif filtro == "bot":
+            qs = qs.filter(bot_ativo=True)
+    elif parametros["aba"] == "encerradas":
+        qs = qs.filter(status=encerrada)
+        if parametros["periodo"] != "tudo":
+            limite = timezone.now() - timedelta(days=int(parametros["periodo"]))
+            # Conversas encerradas antes desta versão não têm a data do encerramento.
+            qs = qs.filter(Q(encerrada_em__gte=limite) | Q(encerrada_em__isnull=True, ultima_mensagem_em__gte=limite))
+        if parametros["atendente"]:
+            qs = qs.filter(encerrada_por_id=int(parametros["atendente"]))
+    busca = parametros["q"]
     if busca:
         digitos = "".join(ch for ch in busca if ch.isdigit())
         condicao = Q(nome_contato__icontains=busca) | Q(conta__nome__icontains=busca)
         if digitos:
             condicao |= Q(telefone__contains=digitos)
+        if len(busca) >= 3:
+            condicao |= Exists(MensagemWhatsApp.objects.filter(conversa=OuterRef("pk"), texto__icontains=busca))
         qs = qs.filter(condicao)
-    return filtro, busca, qs.order_by("-ultima_mensagem_em", "-pk")[:150]
+    if parametros["aba"] == "encerradas":
+        qs = qs.order_by(F("encerrada_em").desc(nulls_last=True), "-ultima_mensagem_em", "-pk")
+    else:
+        qs = qs.order_by("-ultima_mensagem_em", "-pk")
+    return list(qs[:CONVERSAS_NA_LISTA]), qs.count()
+
+
+def _contadores():
+    return ConversaWhatsApp.objects.exclude(status=ConversaWhatsApp.Status.ENCERRADA).aggregate(
+        andamento=Count("pk"),
+        com_nao_lidas=Count("pk", filter=Q(nao_lidas__gt=0)),
+        fila=Count("pk", filter=Q(status=ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR)),
+        mensagens_nao_lidas=Sum("nao_lidas"),
+    )
 
 
 def _total_nao_lidas():
-    return (
-        ConversaWhatsApp.objects.exclude(status=ConversaWhatsApp.Status.ENCERRADA).aggregate(
-            total=Sum("nao_lidas")
-        )["total"]
-        or 0
+    return _contadores()["mensagens_nao_lidas"] or 0
+
+
+def _contexto_lista(request, parametros, conversa_pk=None):
+    conversas, total = _conversas(request, parametros)
+    lista_qs = _querystring(parametros)
+    return {
+        "conversas": conversas,
+        "total_lista": total,
+        "limite_lista": CONVERSAS_NA_LISTA,
+        "parametros": parametros,
+        "aba": parametros["aba"],
+        "filtro": parametros["f"],
+        "busca": parametros["q"],
+        "lista_qs": lista_qs,
+        "conversa_pk": conversa_pk,
+    }
+
+
+def _contexto_cabecalho(request, conversa):
+    cred = credenciais()
+    return {
+        "conversa": conversa,
+        "pode_atender": request.user.has_perm(PERM_ATENDER),
+        "telefone_formatado": formatar_telefone(conversa.telefone),
+        "voz_no_erp": ligacoes.voz_no_erp(cred),
+        "por_qrcode": cred.por_qrcode,
+    }
+
+
+def _painel(request, conversa):
+    """Dados do contato ao lado da conversa: processos, atendimentos anteriores e ligações."""
+    processos = []
+    if conversa.conta_id and request.user.has_perm("juridico.view_processo"):
+        processos = list(conversa.conta.processos.filter(status__in=("ativo", "suspenso")).order_by("-pk")[:5])
+    return {
+        "processos": processos,
+        "atendimentos_anteriores": list(
+            conversa.mensagens.select_related("enviada_por")
+            .filter(tipo=MensagemWhatsApp.Tipo.EVENTO, dados_provedor__evento="encerrada")
+            .order_by("-pk")[:5]
+        ),
+        "ligacoes_recentes": list(conversa.ligacoes.select_related("atendente").order_by("-iniciada_em", "-pk")[:5]),
+    }
+
+
+def _registrar_evento(conversa, evento, texto, usuario):
+    """Marca na linha do tempo da conversa (encerrada, reaberta). Não vai para o cliente."""
+    return MensagemWhatsApp.objects.create(
+        conversa=conversa,
+        direcao=MensagemWhatsApp.Direcao.SAIDA,
+        tipo=MensagemWhatsApp.Tipo.EVENTO,
+        texto=texto[:500],
+        status=MensagemWhatsApp.Status.ENVIADA,
+        enviada_por=usuario,
+        dados_provedor={"evento": evento},
     )
+
+
+def _nome_usuario(usuario):
+    return (usuario.get_full_name() or usuario.username) if usuario else ""
 
 
 def _modelos_disponiveis():
@@ -111,58 +235,60 @@ def _modelos_disponiveis():
 @login_required
 def inbox(request, pk=None):
     _require(request, PERM_VER)
-    filtro, busca, conversas = _conversas(request)
+    parametros = _parametros(request)
     conversa = None
     mensagens_qs = []
     if pk:
-        conversa = get_object_or_404(ConversaWhatsApp.objects.select_related("conta", "atendente"), pk=pk)
+        conversa = get_object_or_404(
+            ConversaWhatsApp.objects.select_related("conta", "atendente", "encerrada_por"), pk=pk
+        )
         if request.user.has_perm(PERM_ATENDER):
             marcar_como_lida(conversa)
         mensagens_qs = list(
-            conversa.mensagens.select_related("enviada_por").order_by("-pk")[:MENSAGENS_NA_TELA]
+            conversa.mensagens.select_related("enviada_por", "ligacao").order_by("-pk")[:MENSAGENS_NA_TELA]
         )[::-1]
     cred = credenciais()
     pode_atender = request.user.has_perm(PERM_ATENDER)
-    return render(
-        request,
-        "crm/whatsapp/inbox.html",
-        {
-            "page_title": conversa.nome_exibicao if conversa else "Atendimento WhatsApp",
-            "active_module": "whatsapp",
-            "conversas": conversas,
-            "conversa": conversa,
-            "mensagens": mensagens_qs,
-            "filtro": filtro,
-            "filtros": FILTROS,
-            "busca": busca,
-            "configurado": cred.pode_enviar,
-            "pode_atender": pode_atender,
-            "pode_iniciar": request.user.has_perm(PERM_INICIAR),
-            "modelos": _modelos_disponiveis() if conversa and pode_atender and not conversa.janela_aberta else [],
-            "modelo_form": ModeloForm(),
-            "telefone_formatado": formatar_telefone(conversa.telefone) if conversa else "",
-            "total_nao_lidas": _total_nao_lidas(),
-        },
-    )
+    contadores = _contadores()
+    contexto = {
+        "page_title": conversa.nome_exibicao if conversa else "Atendimento WhatsApp",
+        "active_module": "whatsapp",
+        "mensagens": mensagens_qs,
+        "abas": ABAS,
+        "filtros": FILTROS,
+        "periodos": PERIODOS,
+        "contadores": contadores,
+        "atendentes": get_user_model()
+        .objects.filter(
+            pk__in=ConversaWhatsApp.objects.filter(encerrada_por__isnull=False).values("encerrada_por")
+        )
+        .order_by("first_name", "username"),
+        "configurado": cred.pode_enviar,
+        "por_qrcode": cred.por_qrcode,
+        "pode_atender": pode_atender,
+        "pode_iniciar": request.user.has_perm(PERM_INICIAR),
+        "modelos": _modelos_disponiveis() if conversa and pode_atender and not conversa.janela_aberta else [],
+        "modelo_form": ModeloForm(),
+        "total_nao_lidas": contadores["mensagens_nao_lidas"] or 0,
+    }
+    contexto.update(_contexto_lista(request, parametros, conversa.pk if conversa else None))
+    contexto["abas"] = [(valor, rotulo, _querystring(parametros, aba=valor, f="todas")) for valor, rotulo in ABAS]
+    contexto["filtros"] = [(valor, rotulo, _querystring(parametros, f=valor)) for valor, rotulo in FILTROS]
+    if conversa:
+        contexto.update(_contexto_cabecalho(request, conversa))
+        contexto.update(_painel(request, conversa))
+        contexto["conversa"] = conversa
+    return render(request, "crm/whatsapp/inbox.html", contexto)
 
 
 @login_required
 @require_GET
 def lista(request):
     _require(request, PERM_VER)
-    filtro, busca, conversas = _conversas(request)
     selecionada = request.GET.get("c") or ""
-    html = render_to_string(
-        "crm/whatsapp/_lista.html",
-        {
-            "conversas": conversas,
-            "conversa": {"pk": int(selecionada)} if selecionada.isdigit() else None,
-            "filtro": filtro,
-            "busca": busca,
-        },
-        request=request,
-    )
-    return JsonResponse({"html": html, "nao_lidas": _total_nao_lidas()})
+    contexto = _contexto_lista(request, _parametros(request), int(selecionada) if selecionada.isdigit() else None)
+    html = render_to_string("crm/whatsapp/_lista.html", contexto, request=request)
+    return JsonResponse({"html": html, "nao_lidas": _total_nao_lidas(), "total": contexto["total_lista"]})
 
 
 def _mensagem_html(request, mensagem):
@@ -176,24 +302,25 @@ def atualizacoes(request, pk):
     conversa = get_object_or_404(ConversaWhatsApp.objects.select_related("conta", "atendente"), pk=pk)
     apos = request.GET.get("apos") or "0"
     apos = int(apos) if apos.isdigit() else 0
-    novas = list(conversa.mensagens.select_related("enviada_por").filter(pk__gt=apos).order_by("pk")[:100])
+    novas = list(
+        conversa.mensagens.select_related("enviada_por", "ligacao").filter(pk__gt=apos).order_by("pk")[:100]
+    )
     if novas and request.user.has_perm(PERM_ATENDER):
         marcar_como_lida(conversa)
-    recentes = conversa.mensagens.filter(direcao=MensagemWhatsApp.Direcao.SAIDA).order_by("-pk")[:60]
+    recentes = (
+        conversa.mensagens.filter(direcao=MensagemWhatsApp.Direcao.SAIDA)
+        .exclude(tipo__in=(MensagemWhatsApp.Tipo.LIGACAO, MensagemWhatsApp.Tipo.EVENTO))
+        .order_by("-pk")[:60]
+    )
     return JsonResponse(
         {
             "mensagens": [{"id": m.pk, "html": _mensagem_html(request, m)} for m in novas],
             "status": {str(m.pk): {"status": m.status, "erro": m.erro} for m in recentes},
             "cabecalho": render_to_string(
-                "crm/whatsapp/_cabecalho.html",
-                {
-                    "conversa": conversa,
-                    "pode_atender": request.user.has_perm(PERM_ATENDER),
-                    "telefone_formatado": formatar_telefone(conversa.telefone),
-                },
-                request=request,
+                "crm/whatsapp/_cabecalho.html", _contexto_cabecalho(request, conversa), request=request
             ),
             "janela_aberta": conversa.janela_aberta,
+            "encerrada": conversa.status == ConversaWhatsApp.Status.ENCERRADA,
         }
     )
 
@@ -285,23 +412,180 @@ def acao(request, pk):
         conversa.bot_opcao = ""
         mensagem = "O bot voltou a responder este contato."
     elif action == "encerrar":
+        if conversa.status == ConversaWhatsApp.Status.ENCERRADA:
+            return redirect("whatsapp-conversa", pk=conversa.pk)
         conversa.status = ConversaWhatsApp.Status.ENCERRADA
+        conversa.encerrada_em = timezone.now()
+        conversa.encerrada_por = request.user
         conversa.atendente = None
         conversa.bot_ativo = True
         conversa.nao_lidas = 0
         conversa.bot_menu_enviado = False
         conversa.bot_opcao = ""
-        mensagem = "Conversa encerrada. Se o cliente escrever de novo, o bot recomeça o atendimento."
+        _registrar_evento(conversa, "encerrada", f"{_nome_usuario(request.user)} encerrou a conversa", request.user)
+        mensagem = (
+            "Conversa encerrada. Ela fica na aba Encerradas para consulta; se o cliente escrever de novo, "
+            "o bot recomeça o atendimento."
+        )
     elif action == "reabrir":
         conversa.status = ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR
         conversa.atendente = request.user
         conversa.bot_ativo = False
+        _registrar_evento(conversa, "reaberta", f"{_nome_usuario(request.user)} reabriu a conversa", request.user)
         mensagem = "Conversa reaberta com você."
     else:
         return redirect("whatsapp-conversa", pk=conversa.pk)
     conversa.save()
     messages.success(request, mensagem)
     return redirect("whatsapp-conversa", pk=conversa.pk)
+
+
+# --- Ligações -----------------------------------------------------------------------
+
+
+def _json_corpo(request):
+    try:
+        return json.loads(request.body.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+
+
+@login_required
+@require_GET
+def ligacoes_tocando(request):
+    """Consultado a cada poucos segundos por todas as telas: ligações chegando agora."""
+    _require(request, PERM_VER)
+    cred = credenciais()
+    voz = ligacoes.voz_no_erp(cred) and request.user.has_perm(PERM_ATENDER)
+    dados = []
+    for ligacao in ligacoes.tocando_agora():
+        item = {
+            "id": ligacao.pk,
+            "nome": ligacao.conversa.nome_exibicao,
+            "telefone": formatar_telefone(ligacao.conversa.telefone),
+            "video": ligacao.video,
+            "conversa_url": reverse("whatsapp-conversa", args=[ligacao.conversa_id]),
+            "voz": voz and ligacao.provedor == LigacaoWhatsApp.Provedor.META,
+        }
+        if item["voz"]:
+            item["sdp"] = ligacao.dados_provedor.get("sdp_oferta", "")
+            item["atender_url"] = reverse("whatsapp-ligacao-atender", args=[ligacao.pk])
+            item["recusar_url"] = reverse("whatsapp-ligacao-recusar", args=[ligacao.pk])
+            item["encerrar_url"] = reverse("whatsapp-ligacao-encerrar", args=[ligacao.pk])
+            item["estado_url"] = reverse("whatsapp-ligacao-estado", args=[ligacao.pk])
+        dados.append(item)
+    return JsonResponse({"ligacoes": dados})
+
+
+@login_required
+@require_POST
+def ligacao_registrar(request, pk):
+    """Ligação feita pelo celular ou pelo WhatsApp do computador, registrada na conversa."""
+    _require(request, PERM_ATENDER)
+    conversa = get_object_or_404(ConversaWhatsApp, pk=pk)
+    minutos = request.POST.get("minutos") or "0"
+    ligacoes.registrar_manual(
+        conversa,
+        usuario=request.user,
+        atendida=request.POST.get("resultado") != "sem_resposta",
+        minutos=int(minutos) if minutos.isdigit() else 0,
+        anotacao=request.POST.get("anotacao", ""),
+    )
+    messages.success(request, "Ligação registrada na conversa.")
+    return redirect("whatsapp-conversa", pk=conversa.pk)
+
+
+@login_required
+@require_POST
+def ligacao_anotar(request, pk):
+    _require(request, PERM_ATENDER)
+    ligacao = get_object_or_404(LigacaoWhatsApp, pk=pk)
+    ligacao.anotacao = (request.POST.get("anotacao") or "").strip()[:2000]
+    ligacao.save(update_fields=["anotacao"])
+    if _is_fetch(request):
+        return JsonResponse({"ok": True})
+    messages.success(request, "Anotação salva.")
+    return redirect("whatsapp-conversa", pk=ligacao.conversa_id)
+
+
+def _resposta_ligacao(ligacao):
+    return {
+        "id": ligacao.pk,
+        "status": ligacao.status,
+        "finalizada": ligacao.finalizada,
+        "descricao": ligacao.descricao,
+        "sdp_resposta": ligacao.dados_provedor.get("sdp_resposta", ""),
+        "estado_url": reverse("whatsapp-ligacao-estado", args=[ligacao.pk]),
+        "encerrar_url": reverse("whatsapp-ligacao-encerrar", args=[ligacao.pk]),
+        "anotar_url": reverse("whatsapp-ligacao-anotar", args=[ligacao.pk]),
+    }
+
+
+def _acao_de_voz(request, executar):
+    _require(request, PERM_ATENDER)
+    try:
+        ligacao = executar(credenciais())
+    except WhatsAppError as exc:
+        return JsonResponse({"erro": str(exc)}, status=400)
+    return JsonResponse(_resposta_ligacao(ligacao))
+
+
+@login_required
+@require_POST
+def ligacao_iniciar(request, pk):
+    """Ligar pelo ERP (API oficial da Meta): o navegador manda a oferta WebRTC."""
+    conversa = get_object_or_404(ConversaWhatsApp, pk=pk)
+    sdp = _json_corpo(request).get("sdp", "")
+    return _acao_de_voz(
+        request, lambda cred: ligacoes.iniciar_meta(conversa, sdp, usuario=request.user, cred=cred)
+    )
+
+
+@login_required
+@require_POST
+def ligacao_atender(request, pk):
+    ligacao = get_object_or_404(LigacaoWhatsApp, pk=pk)
+    sdp = _json_corpo(request).get("sdp", "")
+    return _acao_de_voz(request, lambda cred: ligacoes.atender_meta(ligacao, sdp, usuario=request.user, cred=cred))
+
+
+@login_required
+@require_POST
+def ligacao_recusar(request, pk):
+    ligacao = get_object_or_404(LigacaoWhatsApp, pk=pk)
+    return _acao_de_voz(request, lambda cred: ligacoes.recusar_meta(ligacao, usuario=request.user, cred=cred))
+
+
+@login_required
+@require_POST
+def ligacao_encerrar(request, pk):
+    ligacao = get_object_or_404(LigacaoWhatsApp, pk=pk)
+    return _acao_de_voz(request, lambda cred: ligacoes.encerrar_meta(ligacao, usuario=request.user, cred=cred))
+
+
+@login_required
+@require_GET
+def ligacao_estado(request, pk):
+    _require(request, PERM_VER)
+    return JsonResponse(_resposta_ligacao(get_object_or_404(LigacaoWhatsApp, pk=pk)))
+
+
+@login_required
+@require_GET
+def exportar(request, pk):
+    """Conversa inteira numa página pronta para imprimir ou salvar em PDF."""
+    _require(request, PERM_VER)
+    conversa = get_object_or_404(ConversaWhatsApp.objects.select_related("conta", "encerrada_por"), pk=pk)
+    return render(
+        request,
+        "crm/whatsapp/exportar.html",
+        {
+            "conversa": conversa,
+            "mensagens": conversa.mensagens.select_related("enviada_por", "ligacao").order_by("pk"),
+            "telefone_formatado": formatar_telefone(conversa.telefone),
+            "gerado_em": timezone.now(),
+        },
+    )
 
 
 @login_required
@@ -487,7 +771,9 @@ def configuracao(request):
         return redirect("whatsapp-settings")
 
     inicio_mes = timezone.localtime().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    no_mes = MensagemWhatsApp.objects.filter(criada_em__gte=inicio_mes).aggregate(
+    no_mes = MensagemWhatsApp.objects.filter(criada_em__gte=inicio_mes).exclude(
+        tipo__in=(MensagemWhatsApp.Tipo.LIGACAO, MensagemWhatsApp.Tipo.EVENTO)
+    ).aggregate(
         recebidas=Count("pk", filter=Q(direcao=MensagemWhatsApp.Direcao.ENTRADA)),
         enviadas=Count("pk", filter=Q(direcao=MensagemWhatsApp.Direcao.SAIDA)),
         pelo_bot=Count("pk", filter=Q(direcao=MensagemWhatsApp.Direcao.SAIDA, gerada_por_ia=True)),

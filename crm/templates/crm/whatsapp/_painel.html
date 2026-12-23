@@ -1,0 +1,66 @@
+<aside class="wa-panel" id="wa-painel" aria-label="Dados do contato">
+    <button class="icon-button wa-panel-close" type="button" data-painel-toggle aria-label="Fechar os dados do contato">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+    </button>
+    <div class="wa-panel-contact">
+        <span class="wa-avatar is-large" data-cor="{{ conversa.pk|stringformat:'d'|slice:'-1:' }}" aria-hidden="true">{{ conversa.nome_exibicao|slice:":1"|upper }}</span>
+        <strong>{{ conversa.nome_exibicao }}</strong>
+        <span class="num">{{ telefone_formatado }}</span>
+        {% if conversa.conta_id %}<span class="wa-pill">{{ conversa.conta.get_status_display }}</span>{% endif %}
+        {% if perms.crm.change_conta and conversa.conta_id %}
+            <a class="button button-secondary" href="{% url 'record-edit' module='contas' pk=conversa.conta_id %}">Abrir ficha no CRM</a>
+        {% endif %}
+    </div>
+
+    {% if processos %}
+        <section class="wa-panel-section">
+            <h2>Processos</h2>
+            <ul>
+                {% for processo in processos %}
+                    <li>
+                        <a href="{% url 'record-edit' module='processos' pk=processo.pk %}">
+                            <strong>{{ processo.titulo }}</strong>
+                            <span class="num">{{ processo.numero_cnj }}</span>
+                        </a>
+                    </li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+
+    <section class="wa-panel-section">
+        <h2>Atendimentos anteriores</h2>
+        {% if atendimentos_anteriores %}
+            <ul>
+                {% for evento in atendimentos_anteriores %}
+                    <li>
+                        <a href="#msg-{{ evento.pk }}" data-ir-para="{{ evento.pk }}">
+                            <strong>Encerrado em {{ evento.criada_em|date:"d/m/Y" }}</strong>
+                            <span>{% if evento.enviada_por %}por {{ evento.enviada_por.get_full_name|default:evento.enviada_por.username }}{% endif %}</span>
+                        </a>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="wa-panel-empty">Nenhum atendimento encerrado ainda.</p>
+        {% endif %}
+    </section>
+
+    <section class="wa-panel-section">
+        <h2>Ligações</h2>
+        {% if ligacoes_recentes %}
+            <ul>
+                {% for ligacao in ligacoes_recentes %}
+                    <li class="wa-panel-call{% if ligacao.status == 'perdida' or ligacao.status == 'recusada' %} is-missed{% endif %}">
+                        <span>
+                            <strong>{{ ligacao.descricao }}</strong>
+                            <span><time class="num" datetime="{{ ligacao.iniciada_em|date:'c' }}">{{ ligacao.iniciada_em|date:"d/m H:i" }}</time>{% if ligacao.atendente %} · {{ ligacao.atendente.get_full_name|default:ligacao.atendente.username }}{% endif %}</span>
+                        </span>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="wa-panel-empty">Nenhuma ligação registrada.</p>
+        {% endif %}
+    </section>
+</aside>

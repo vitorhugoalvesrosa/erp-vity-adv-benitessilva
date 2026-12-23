@@ -52,6 +52,7 @@ class WhatsAppConfigurationForm(forms.ModelForm):
             "business_account_id",
             "access_token",
             "app_secret",
+            "ligacoes_no_erp",
             "is_active",
             "bot_enabled",
             "bot_instructions",

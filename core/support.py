@@ -327,13 +327,17 @@ ARTIGOS = [
         "Atendimento pelo WhatsApp",
         "Em Atendimento WhatsApp chegam todas as mensagens do número do escritório. O bot faz o primeiro "
         "atendimento; clique em “Assumir conversa” para responder (ao responder, o bot para). “Devolver ao bot” "
-        "religa o atendimento automático e “Encerrar” fecha a conversa. O número pode ser conectado de duas "
+        "religa o atendimento automático e “Encerrar” fecha a conversa. As conversas encerradas ficam na aba "
+        "“Encerradas” para consulta (com busca no texto das mensagens e exportação em PDF) e voltam para “Em "
+        "andamento” se o cliente escrever de novo. Quando um cliente liga, aparece um aviso em qualquer tela do "
+        "ERP e a ligação fica registrada na conversa; o botão “Ligar” abre o WhatsApp do computador ou registra "
+        "uma ligação feita pelo celular. O número pode ser conectado de duas "
         "formas, em Administração → WhatsApp: lendo um QR code com o celular (como no WhatsApp Web), em que "
         "“Nova conversa” e as respostas funcionam a qualquer momento; ou pela API oficial da Meta, em que para "
         "chamar alguém pela primeira vez ou depois de 24 h sem resposta do cliente é preciso um modelo aprovado.",
         perm="crm.view_conversawhatsapp",
         palavras="whatsapp mensagem conversa bot assumir devolver encerrar modelo 24 horas janela enviar arquivo "
-        "qr code qrcode celular conectar aparelho conectado",
+        "qr code qrcode celular conectar aparelho conectado encerradas historico ligacao ligar chamada",
         url_name="whatsapp-inbox",
     ),
     Artigo(

@@ -243,10 +243,40 @@
             const podeGravar = window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext;
             if (mic && podeGravar) mic.hidden = false;
             let gravador = null, fluxo = null, partes = [], gravacao = null, inicio = 0, relogio = null;
+            // Medidor de volume: se o microfone estiver mudo (no Windows, numa tecla do notebook ou
+            // no fone), o navegador grava silêncio puro. Sem som nenhum, o áudio não é enviado.
+            let medidor = null, picoVolume = 0;
+            const SOM_MINIMO = 0.01;
+            const AVISO_MUDO = "O microfone não captou som nenhum: ele parece estar mudo. Confira se o microfone "
+                + "está ligado no Windows (Configurações > Sistema > Som > Entrada) ou numa tecla do notebook/fone e grave de novo.";
 
             const mostrarErro = (mensagem) => { errorBox.textContent = mensagem; errorBox.hidden = false; };
             const tempo = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-            const pararFluxo = () => { if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); fluxo = null; };
+            const iniciarMedidor = (stream) => {
+                picoVolume = 0;
+                try {
+                    const Contexto = window.AudioContext || window.webkitAudioContext;
+                    const ctx = new Contexto();
+                    const analisador = ctx.createAnalyser();
+                    ctx.createMediaStreamSource(stream).connect(analisador);
+                    const amostras = new Float32Array(analisador.fftSize);
+                    const intervalo = window.setInterval(() => {
+                        analisador.getFloatTimeDomainData(amostras);
+                        for (const v of amostras) if (Math.abs(v) > picoVolume) picoVolume = Math.abs(v);
+                    }, 100);
+                    medidor = { ctx, intervalo };
+                } catch (erro) {
+                    medidor = null;
+                    picoVolume = 1; // sem medidor, não bloqueia o envio
+                }
+            };
+            const pararMedidor = () => {
+                if (!medidor) return;
+                window.clearInterval(medidor.intervalo);
+                medidor.ctx.close().catch(() => {});
+                medidor = null;
+            };
+            const pararFluxo = () => { pararMedidor(); if (fluxo) fluxo.getTracks().forEach((t) => t.stop()); fluxo = null; };
             const limparGravacao = () => {
                 window.clearInterval(relogio);
                 pararFluxo();
@@ -272,6 +302,7 @@
                 gravador.addEventListener("dataavailable", (e) => { if (e.data && e.data.size) partes.push(e.data); });
                 gravador.addEventListener("stop", () => {
                     window.clearInterval(relogio);
+                    const semSom = picoVolume < SOM_MINIMO;
                     pararFluxo();
                     gravacao = new Blob(partes, { type: gravador.mimeType || tipo || "audio/webm" });
                     recPreview.src = URL.createObjectURL(gravacao);
@@ -279,8 +310,12 @@
                     recDot.classList.remove("is-recording");
                     recStop.hidden = true;
                     recDiscard.hidden = false;
-                    recSend.hidden = false;
+                    recSend.hidden = semSom;
+                    if (semSom) mostrarErro(AVISO_MUDO);
                 });
+                const faixa = fluxo.getAudioTracks()[0];
+                if (faixa && faixa.muted) mostrarErro(AVISO_MUDO);
+                iniciarMedidor(fluxo);
                 composer.querySelector(".wa-composer-row").hidden = true;
                 recorderBox.hidden = false;
                 recPreview.hidden = true;
@@ -300,7 +335,7 @@
             recStop.addEventListener("click", () => { if (gravador && gravador.state === "recording") gravador.stop(); });
             recDiscard.addEventListener("click", limparGravacao);
             recSend.addEventListener("click", async () => {
-                if (!gravacao || !gravacao.size) return;
+                if (!gravacao || !gravacao.size || picoVolume < SOM_MINIMO) return;
                 recSend.disabled = true;
                 recSend.classList.add("is-loading");
                 errorBox.hidden = true;

@@ -47,7 +47,7 @@
                     <nav class="wa-filters" aria-label="Filtrar conversas em andamento">
                         {% for valor, rotulo, qs in filtros %}
                             <a class="chip{% if filtro == valor %} is-active{% endif %}" href="{% url 'whatsapp-inbox' %}{% if qs %}?{{ qs }}{% endif %}"{% if filtro == valor %} aria-current="true"{% endif %}>
-                                {{ rotulo }}{% if valor == "nao_lidas" and contadores.nao_lidas %} · <span class="num">{{ contadores.nao_lidas }}</span>{% elif valor == "fila" and contadores.fila %} · <span class="num">{{ contadores.fila }}</span>{% endif %}
+                                {{ rotulo }}{% if valor == "nao_lidas" and contadores.com_nao_lidas %} · <span class="num">{{ contadores.com_nao_lidas }}</span>{% elif valor == "fila" and contadores.fila %} · <span class="num">{{ contadores.fila }}</span>{% endif %}
                             </a>
                         {% endfor %}
                     </nav>

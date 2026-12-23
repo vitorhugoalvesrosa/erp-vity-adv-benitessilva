@@ -147,7 +147,7 @@ def _conversas(request, parametros):
 def _contadores():
     return ConversaWhatsApp.objects.exclude(status=ConversaWhatsApp.Status.ENCERRADA).aggregate(
         andamento=Count("pk"),
-        nao_lidas=Count("pk", filter=Q(nao_lidas__gt=0)),
+        com_nao_lidas=Count("pk", filter=Q(nao_lidas__gt=0)),
         fila=Count("pk", filter=Q(status=ConversaWhatsApp.Status.AGUARDANDO_VENDEDOR)),
         mensagens_nao_lidas=Sum("nao_lidas"),
     )

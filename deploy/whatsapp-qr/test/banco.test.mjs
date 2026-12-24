@@ -10,6 +10,7 @@ function poolFalso () {
     async query (sql, params = []) {
       if (sql.startsWith('select valor')) return { rows: linhas.has(params[0]) ? [{ valor: linhas.get(params[0]) }] : [] }
       if (sql.trim().startsWith('insert into wa_gateway_estado')) { linhas.set(params[0], params[1]); return { rows: [] } }
+      if (sql.includes('starts_with')) return { rows: [...linhas.keys()].filter((c) => c.startsWith(params[0])).map((chave) => ({ chave })) }
       if (sql.includes('where chave = $1')) { linhas.delete(params[0]); return { rows: [] } }
       if (sql.includes('like $1')) {
         const prefixo = params[0].slice(0, -1)
@@ -44,4 +45,12 @@ test('credenciais e chaves sobrevivem a um reinício (Buffers incluídos)', asyn
   await depois.limpar()
   assert.equal(pool.linhas.size, 0)
   assert.equal((await estadoDaSessao(pool, 'principal')).temSessao, false)
+})
+
+test('lista os ids guardados de um tipo (a Baileys 7 usa ao passar as sessões para o LID)', async () => {
+  const { state } = await estadoDaSessao(poolFalso(), 'principal')
+  await state.keys.set({ session: { '5521999998888.0': { a: 1 }, '5521999998888.12': { a: 2 } }, 'lid-mapping': { 5521999998888: '123' } })
+  const ids = []
+  for await (const id of state.keys.listIds('session')) ids.push(id)
+  assert.deepEqual(ids.sort(), ['5521999998888.0', '5521999998888.12'])
 })
